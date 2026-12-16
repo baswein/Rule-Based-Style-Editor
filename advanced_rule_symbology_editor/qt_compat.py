@@ -1,7 +1,22 @@
 """PyQt5 / PyQt6 and QGIS 3 / QGIS 4 compatibility helpers."""
 
-from qgis.PyQt import QtCore, QtGui, QtWidgets
+from qgis.PyQt import QtCore, QtGui, QtWidgets, sip
 from qgis.core import Qgis, QgsApplication, QgsMapLayer, QgsWkbTypes
+
+
+def is_qt_deleted(obj) -> bool:
+    """Return True if *obj* is None or its underlying C++ QObject has been deleted."""
+    if obj is None:
+        return True
+    try:
+        return bool(sip.isdeleted(obj))
+    except Exception:
+        return False
+
+
+def is_layer_alive(layer) -> bool:
+    """Return True if *layer* is a live (non-deleted) QGIS map layer."""
+    return not is_qt_deleted(layer)
 
 
 def theme_icon(name: str) -> QtGui.QIcon:

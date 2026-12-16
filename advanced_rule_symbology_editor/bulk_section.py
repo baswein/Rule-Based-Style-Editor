@@ -14,7 +14,7 @@ from qgis.gui import (
 )
 
 from .adapters import VectorTileLabelingAdapter
-from .qt_compat import Orientation, theme_icon
+from .qt_compat import Orientation, is_layer_alive, theme_icon
 
 
 class BulkEditSection(QtWidgets.QWidget):
@@ -526,7 +526,7 @@ class BulkEditSection(QtWidgets.QWidget):
     def _restore_hsl_snapshot_only(self) -> None:
         if (
             self._preview_snapshot is not None
-            and self._preview_layer is not None
+            and is_layer_alive(self._preview_layer)
             and self._preview_adapter is not None
         ):
             self._panel._populating = True
@@ -538,12 +538,14 @@ class BulkEditSection(QtWidgets.QWidget):
                 self._panel._populating = False
             self.discard_preview_state()
             self._panel.reload_rules()
+        else:
+            self.discard_preview_state()
 
     def _apply_hsl_preview(self) -> None:
         lyr = self._panel._current_layer
         adp = self._panel._adapter
         uids = self._panel._target_uids_or_filtered()
-        if lyr is None or adp is None or not uids:
+        if not is_layer_alive(lyr) or adp is None or not uids:
             return
         self._ensure_preview_snapshot()
         h, s, l = self._hsl_values()

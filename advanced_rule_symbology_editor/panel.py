@@ -48,6 +48,8 @@ from .qt_compat import (
     SelectionMode,
     event_pos,
     exec_dialog,
+    is_layer_alive,
+    is_qt_deleted,
     is_vector_layer,
     is_vector_tile_layer,
     theme_icon,
@@ -80,6 +82,7 @@ class RuleEditorDockWidget(QtWidgets.QDockWidget):
         self._iface = iface
         self._history = UndoHistory()
         self._current_layer = None
+        self._current_layer_id: Optional[str] = None
         self._connected_layer = None
         self._adapters: List[BaseRuleAdapter] = []
         self._adapter: Optional[BaseRuleAdapter] = None
@@ -366,6 +369,7 @@ class RuleEditorDockWidget(QtWidgets.QDockWidget):
 
         project = QgsProject.instance()
         project.layersAdded.connect(self._on_project_layers_changed)
+        project.layersWillBeRemoved.connect(self._on_layers_will_be_removed)
         project.layersRemoved.connect(self._on_project_layers_changed)
 
         if self._iface is not None:
@@ -389,6 +393,7 @@ class RuleEditorDockWidget(QtWidgets.QDockWidget):
         project = QgsProject.instance()
         for sig, slot in (
             (project.layersAdded, self._on_project_layers_changed),
+            (project.layersWillBeRemoved, self._on_layers_will_be_removed),
             (project.layersRemoved, self._on_project_layers_changed),
         ):
             try:
@@ -409,33 +414,56 @@ class RuleEditorDockWidget(QtWidgets.QDockWidget):
 
     # ------------------------------------------------------------- Layer & Mode
     def _disconnect_layer_signals(self) -> None:
-        if self._connected_layer is None:
+        layer = self._connected_layer
+        self._connected_layer = None
+        if is_qt_deleted(layer):
             return
         for sig_name in ("rendererChanged", "styleChanged"):
-            sig = getattr(self._connected_layer, sig_name, None)
-            if sig is not None:
-                try:
+            try:
+                sig = getattr(layer, sig_name, None)
+                if sig is not None:
                     sig.disconnect(self._on_external_layer_style_changed)
-                except Exception:
-                    pass
-        self._connected_layer = None
+            except Exception:
+                pass
 
     def _connect_layer_signals(self, layer) -> None:
         self._disconnect_layer_signals()
-        if layer is None:
+        if not is_layer_alive(layer):
             return
         for sig_name in ("rendererChanged", "styleChanged"):
-            sig = getattr(layer, sig_name, None)
-            if sig is not None:
-                try:
+            try:
+                sig = getattr(layer, sig_name, None)
+                if sig is not None:
                     sig.connect(self._on_external_layer_style_changed)
-                except Exception:
-                    pass
+            except Exception:
+                pass
         self._connected_layer = layer
 
     def _on_external_layer_style_changed(self) -> None:
         if not self._populating and not self._cleaned_up:
             self._reload_timer.start()
+
+    def _on_layers_will_be_removed(self, layer_ids: List[str]) -> None:
+        if self._cleaned_up:
+            return
+        removed = set(layer_ids)
+        if self._pending_checks:
+            self._pending_checks = [
+                entry
+                for entry in self._pending_checks
+                if is_layer_alive(entry[0]) and entry[0].id() not in removed
+            ]
+        if self._current_layer_id in removed or is_qt_deleted(self._current_layer):
+            self._reload_timer.stop()
+            self._close_sub_panels()
+            self._disconnect_layer_signals()
+            if hasattr(self, "bulk_section"):
+                self.bulk_section.discard_preview_state()
+            if self._inspect_tool is not None:
+                self._inspect_tool.set_target_layer(None)
+            self._current_layer = None
+            self._current_layer_id = None
+        self._layer_refresh_timer.start()
 
     def _on_project_layers_changed(self, *_args) -> None:
         if not self._cleaned_up:
@@ -451,14 +479,15 @@ class RuleEditorDockWidget(QtWidgets.QDockWidget):
 
     def _on_iface_current_layer_changed(self, layer) -> None:
         if self.btn_follow_active.isChecked():
-            self.set_layer(layer)
+            self.set_layer(layer if is_layer_alive(layer) else None)
 
     def _on_follow_toggled(self, checked: bool) -> None:
         if checked and self._iface is not None:
-            self.set_layer(self._iface.activeLayer())
+            active = self._iface.activeLayer()
+            self.set_layer(active if is_layer_alive(active) else None)
 
     def _on_canvas_scale_changed(self, _scale: float) -> None:
-        if self._current_layer is not None and not self._cleaned_up:
+        if is_layer_alive(self._current_layer) and not self._cleaned_up:
             self._reload_timer.start()
 
     @staticmethod
@@ -498,13 +527,17 @@ class RuleEditorDockWidget(QtWidgets.QDockWidget):
 
     def refresh_layer_list(self, select_active: bool = False) -> None:
         """Populate the layer dropdown with all supported project layers."""
-        prev_id = self._current_layer.id() if self._current_layer is not None else None
+        prev_id = (
+            self._current_layer.id()
+            if is_layer_alive(self._current_layer)
+            else self._current_layer_id
+        )
         self.combo_layer.blockSignals(True)
         self.combo_layer.clear()
 
         supported_layers = []
         for layer in QgsProject.instance().mapLayers().values():
-            if adapters_for_layer(layer):
+            if is_layer_alive(layer) and adapters_for_layer(layer):
                 supported_layers.append(layer)
         supported_layers.sort(key=lambda lyr: lyr.name().lower())
 
@@ -512,14 +545,14 @@ class RuleEditorDockWidget(QtWidgets.QDockWidget):
             self.combo_layer.addItem(self._layer_icon(layer), layer.name(), layer.id())
 
         target_layer = None
-        if select_active and self._iface is not None and self._iface.activeLayer() is not None:
+        if select_active and self._iface is not None:
             active = self._iface.activeLayer()
-            if adapters_for_layer(active):
+            if is_layer_alive(active) and adapters_for_layer(active):
                 target_layer = active
         if target_layer is None and prev_id:
-            target_layer = QgsProject.instance().mapLayer(prev_id)
-            if target_layer is not None and not adapters_for_layer(target_layer):
-                target_layer = None
+            candidate = QgsProject.instance().mapLayer(prev_id)
+            if is_layer_alive(candidate) and adapters_for_layer(candidate):
+                target_layer = candidate
         if target_layer is None and supported_layers:
             target_layer = supported_layers[0]
 
@@ -533,10 +566,11 @@ class RuleEditorDockWidget(QtWidgets.QDockWidget):
     def set_layer(self, layer) -> None:
         """Switch the panel to inspect and edit *layer*."""
         self._close_sub_panels()
-        if layer is not None and not adapters_for_layer(layer):
+        if not is_layer_alive(layer) or not adapters_for_layer(layer):
             layer = None
 
         self._current_layer = layer
+        self._current_layer_id = layer.id() if layer is not None else None
         self._connect_layer_signals(layer)
         self.clear_inspect_filter(reapply=False)
         if hasattr(self, "bulk_section"):
@@ -609,7 +643,9 @@ class RuleEditorDockWidget(QtWidgets.QDockWidget):
         if preserve_selection is None:
             preserve_selection = set(self.selected_uids())
 
-        if self._current_layer is None or self._adapter is None:
+        if not is_layer_alive(self._current_layer) or self._adapter is None:
+            self._current_layer = None
+            self._current_layer_id = None
             self._all_records = []
             self._visible_records = []
             self._populate_sublayer_combo([])
@@ -926,7 +962,7 @@ class RuleEditorDockWidget(QtWidgets.QDockWidget):
         self._pending_checks.clear()
 
         for layer, adapter, targets, want in pending:
-            if layer is None or adapter is None:
+            if not is_layer_alive(layer) or adapter is None:
                 continue
             if layer is self._current_layer and adapter is self._adapter:
                 self._run_mutation(
@@ -1751,7 +1787,7 @@ class RuleEditorDockWidget(QtWidgets.QDockWidget):
 
     # ---------------------------------------------------------- Status Updates
     def _update_status_and_buttons(self) -> None:
-        has_layer = self._current_layer is not None and self._adapter is not None
+        has_layer = is_layer_alive(self._current_layer) and self._adapter is not None
         sel_count = len(self.selected_uids())
         total = len(self._all_records)
         shown = len(self._visible_records)

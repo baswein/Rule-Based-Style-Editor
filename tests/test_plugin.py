@@ -717,6 +717,33 @@ class TestDockPanelAndPluginLifecycle(unittest.TestCase):
             dock.deleteLater()
             QtWidgets.QApplication.processEvents()
 
+    def test_layer_removal_after_selection_and_scheduled_refresh(self):
+        dock = RuleEditorDockWidget(iface=None)
+        try:
+            dock.set_layer(self.vt_layer)
+            self.assertIs(dock._current_layer, self.vt_layer)
+
+            # Remove active vector tile layer from project (deletes C++ QgsVectorTileLayer)
+            vt_id = self.vt_layer.id()
+            QgsProject.instance().removeMapLayer(vt_id)
+            QtWidgets.QApplication.processEvents()
+            dock._on_scheduled_layer_refresh()
+            self.assertIs(dock._current_layer, self.rb_layer)
+
+            # Also verify sip.isdeleted guard if a C++ layer is deleted directly
+            orphan_vt = _make_vt_layer()
+            dock._connected_layer = orphan_vt
+            dock._current_layer = orphan_vt
+            from qgis.PyQt import sip
+
+            sip.delete(orphan_vt)
+            dock._on_scheduled_layer_refresh()
+            self.assertIs(dock._current_layer, self.rb_layer)
+        finally:
+            dock.cleanup()
+            dock.deleteLater()
+            QtWidgets.QApplication.processEvents()
+
     def test_class_factory_init_and_unload(self):
         class _DummySignal:
             def connect(self, _slot):
