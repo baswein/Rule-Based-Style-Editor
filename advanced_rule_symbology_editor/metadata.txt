@@ -1,0 +1,17 @@
+[general]
+name=Advanced Rule-Based Symbology Editor
+qgisMinimumVersion=3.28
+qgisMaximumVersion=4.99
+supportsQt6=True
+description=Bulk visibility controls and rule editing for Vector Tile symbology/labeling and Rule-Based vector layers.
+version=0.1.0
+author=Bas
+email=bas@example.com
+about=A dockable panel providing Layers-panel-style visibility controls (Show/Hide/Isolate/Invert/Presets/Undo) and bulk editing (zoom/scale ranges, opacity, color/grayscale, stroke width, filter expressions, and sub-layer grouping) for OSM Vector Tile layers and Rule-Based Vector layers.
+tracker=https://github.com/example/advanced-rule-based-symbology-editor/issues
+repository=https://github.com/example/advanced-rule-based-symbology-editor
+category=Layers
+icon=icons/plugin_icon.svg
+tags=symbology,vector tiles,rule-based,osm,bulk edit,visibility,styling
+experimental=False
+deprecated=False

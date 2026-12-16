@@ -1,0 +1,101 @@
+"""PyQt5 / PyQt6 and QGIS 3 / QGIS 4 compatibility helpers."""
+
+from qgis.PyQt import QtCore, QtGui, QtWidgets
+from qgis.core import Qgis, QgsApplication, QgsMapLayer, QgsWkbTypes
+
+
+def theme_icon(name: str) -> QtGui.QIcon:
+    """Return a built-in QGIS theme icon by filename (e.g. 'mActionInvertSelection.svg')."""
+    return QgsApplication.getThemeIcon(name)
+
+
+def enum_member(enum_cls, scoped_name, legacy_container=None, legacy_name=None):
+    """Return a Qt5/Qt6 compatible enum value."""
+    if hasattr(enum_cls, scoped_name):
+        return getattr(enum_cls, scoped_name)
+    if legacy_container is not None:
+        return getattr(legacy_container, legacy_name or scoped_name)
+    raise AttributeError(f"Cannot resolve enum member {scoped_name} on {enum_cls}")
+
+
+# Scoped Qt enums that work identically in PyQt5 (via qgis.PyQt) and PyQt6.
+CheckState = QtCore.Qt.CheckState
+ItemDataRole = QtCore.Qt.ItemDataRole
+ItemFlag = QtCore.Qt.ItemFlag
+DockWidgetArea = QtCore.Qt.DockWidgetArea
+ContextMenuPolicy = QtCore.Qt.ContextMenuPolicy
+KeyboardModifier = QtCore.Qt.KeyboardModifier
+Orientation = QtCore.Qt.Orientation
+SortOrder = QtCore.Qt.SortOrder
+MatchFlag = QtCore.Qt.MatchFlag
+
+SelectionMode = QtWidgets.QAbstractItemView.SelectionMode
+SelectionBehavior = QtWidgets.QAbstractItemView.SelectionBehavior
+ResizeMode = QtWidgets.QHeaderView.ResizeMode
+DialogCode = QtWidgets.QDialog.DialogCode
+
+
+def get_qaction_class():
+    """Return QAction compatible with both Qt5 and Qt6."""
+    return getattr(QtGui, "QAction", None) or getattr(QtWidgets, "QAction")
+
+
+QAction = get_qaction_class()
+
+
+def exec_dialog(widget, *args):
+    """Execute a QDialog or QMenu safely in both Qt5 and Qt6."""
+    if hasattr(widget, "exec"):
+        return widget.exec(*args)
+    return widget.exec_(*args)
+
+
+def event_pos(event) -> QtCore.QPoint:
+    """Return a QPoint position from a mouse event in both Qt5 and Qt6."""
+    if hasattr(event, "position"):
+        return event.position().toPoint()
+    return event.pos()
+
+
+def is_vector_tile_layer(layer) -> bool:
+    """Return True if *layer* is a QgsVectorTileLayer."""
+    if layer is None:
+        return False
+    if hasattr(Qgis, "LayerType"):
+        return layer.type() == Qgis.LayerType.VectorTile
+    return layer.type() == QgsMapLayer.VectorTileLayer
+
+
+def is_vector_layer(layer) -> bool:
+    """Return True if *layer* is a QgsVectorLayer."""
+    if layer is None:
+        return False
+    if hasattr(Qgis, "LayerType"):
+        return layer.type() == Qgis.LayerType.Vector
+    return layer.type() == QgsMapLayer.VectorLayer
+
+
+def normalize_geometry_type(geom_type) -> int:
+    """Normalize Qgis.GeometryType / QgsWkbTypes.GeometryType to an int code."""
+    try:
+        return int(geom_type)
+    except (TypeError, ValueError):
+        return -1
+
+
+def geometry_type_label(geom_type) -> str:
+    """Return a concise human-readable geometry label (Point/Line/Polygon/Unknown)."""
+    code = normalize_geometry_type(geom_type)
+    point_codes = {int(Qgis.GeometryType.Point), int(QgsWkbTypes.PointGeometry)}
+    line_codes = {int(Qgis.GeometryType.Line), int(QgsWkbTypes.LineGeometry)}
+    poly_codes = {int(Qgis.GeometryType.Polygon), int(QgsWkbTypes.PolygonGeometry)}
+    null_codes = {int(Qgis.GeometryType.Null), int(QgsWkbTypes.NullGeometry)}
+    if code in point_codes:
+        return "Point"
+    if code in line_codes:
+        return "Line"
+    if code in poly_codes:
+        return "Polygon"
+    if code in null_codes:
+        return "No Geometry"
+    return "Any / Unknown"
