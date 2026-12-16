@@ -575,28 +575,29 @@ class TestDockPanelAndPluginLifecycle(unittest.TestCase):
             dock.set_layer(self.vt_layer)
             dock.chk_group_sublayer.setChecked(True)
             self.assertFalse(dock.btn_visibility.icon().isNull())
-            self.assertFalse(dock.btn_layer_states.icon().isNull())
+            self.assertFalse(hasattr(dock, "btn_layer_states"))
             self.assertFalse(dock.bulk_section.tabs.tabIcon(0).isNull())
             self.assertFalse(dock.bulk_section.tabs.tabIcon(1).isNull())
             self.assertFalse(dock.bulk_section.tabs.tabIcon(2).isNull())
             self.assertFalse(hasattr(dock, "btn_grayscale"))
             self.assertEqual(dock.bulk_section.group_box.title(), "Bulk Edit (all 4 filtered)")
 
-            # Verify visibility dropdown enables selection actions dynamically
-            dock._sync_visibility_menu()
+            # Verify visibility dropdown enables selection actions & includes Layer States
+            dock._populate_visibility_menu()
             self.assertFalse(dock.act_show_sel.isEnabled())
 
-            # Verify Layer States dropdown save, apply, overwrite, rename, delete
+            # Verify Layer States inside visibility dropdown: save, apply, overwrite, delete
             dock.overwrite_layer_state("Initial")
-            dock._populate_layer_states_menu()
-            labels = [a.text() for a in dock.menu_layer_states.actions()]
+            dock._populate_visibility_menu()
+            labels = [a.text() for a in dock.menu_visibility.actions()]
             self.assertIn("Initial", labels)
+            self.assertIn("Save Layer State...", labels)
             dock.set_all_filtered_enabled(False)
             dock.apply_layer_state("Initial")
             self.assertTrue(self.vt_layer.renderer().styles()[0].isEnabled())
             dock.delete_layer_state("Initial")
-            dock._populate_layer_states_menu()
-            labels_after = [a.text() for a in dock.menu_layer_states.actions()]
+            dock._populate_visibility_menu()
+            labels_after = [a.text() for a in dock.menu_visibility.actions()]
             self.assertNotIn("Initial", labels_after)
 
             # Should have 3 sub-layer groups: water, transportation, poi

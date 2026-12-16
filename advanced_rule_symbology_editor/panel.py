@@ -201,61 +201,18 @@ class RuleEditorDockWidget(QtWidgets.QDockWidget):
         filter_row.addWidget(self.chk_group_sublayer)
         root.addLayout(filter_row)
 
-        # 3. Layers-Panel-Style Visibility & Layer States Toolbar
+        # 3. Layers-Panel-Style Visibility & Themes/Layer States Toolbar
         vis_toolbar = self._make_qgis_toolbar()
         self.btn_visibility = self._make_icon_btn(
             "mActionShowAllLayers.svg",
             "Visibility",
-            "Bulk show, hide, isolate, or invert rule visibility",
+            "Bulk visibility actions and saved Layer States",
             text_beside_icon=True,
         )
         self.btn_visibility.setPopupMode(QtWidgets.QToolButton.ToolButtonPopupMode.InstantPopup)
         self.menu_visibility = QtWidgets.QMenu(self.btn_visibility)
-        self.act_show_sel = self.menu_visibility.addAction(
-            theme_icon("mActionShowSelectedLayers.svg"), "Show Selected", self.show_selected
-        )
-        self.act_hide_sel = self.menu_visibility.addAction(
-            theme_icon("mActionHideSelectedLayers.svg"), "Hide Selected", self.hide_selected
-        )
-        self.act_toggle_sel = self.menu_visibility.addAction(
-            theme_icon("mActionToggleSelectedLayers.svg"), "Toggle Selected", self.toggle_selected
-        )
-        self.act_isolate = self.menu_visibility.addAction(
-            theme_icon("mActionHideDeselectedLayers.svg"),
-            "Show Only Selected (Isolate)",
-            self.isolate_selected,
-        )
-        self.menu_visibility.addSeparator()
-        self.menu_visibility.addAction(
-            theme_icon("mActionShowAllLayers.svg"),
-            "Show All (Filtered)",
-            lambda: self.set_all_filtered_enabled(True),
-        )
-        self.menu_visibility.addAction(
-            theme_icon("mActionHideAllLayers.svg"),
-            "Hide All (Filtered)",
-            lambda: self.set_all_filtered_enabled(False),
-        )
-        self.menu_visibility.addAction(
-            theme_icon("mActionInvertSelection.svg"),
-            "Invert Visibility (Filtered)",
-            self.invert_filtered,
-        )
-        self.menu_visibility.aboutToShow.connect(self._sync_visibility_menu)
+        self.menu_visibility.aboutToShow.connect(self._populate_visibility_menu)
         self.btn_visibility.setMenu(self.menu_visibility)
-
-        self.btn_layer_states = self._make_icon_btn(
-            "mActionStyleManager.svg",
-            "Layer States",
-            "Save, apply, overwrite, rename, or delete saved rule visibility states",
-            text_beside_icon=True,
-        )
-        self.btn_layer_states.setPopupMode(
-            QtWidgets.QToolButton.ToolButtonPopupMode.InstantPopup
-        )
-        self.menu_layer_states = QtWidgets.QMenu(self.btn_layer_states)
-        self.menu_layer_states.aboutToShow.connect(self._populate_layer_states_menu)
-        self.btn_layer_states.setMenu(self.menu_layer_states)
 
         self.btn_inspect = self._make_icon_btn(
             "mActionIdentify.svg",
@@ -268,7 +225,6 @@ class RuleEditorDockWidget(QtWidgets.QDockWidget):
         self.btn_inspect.toggled.connect(self._on_inspect_toggled)
 
         vis_toolbar.addWidget(self.btn_visibility)
-        vis_toolbar.addWidget(self.btn_layer_states)
         vis_toolbar.addSeparator()
         vis_toolbar.addWidget(self.btn_inspect)
         root.addWidget(vis_toolbar)
@@ -1257,8 +1213,24 @@ class RuleEditorDockWidget(QtWidgets.QDockWidget):
             self.select_uids(set(moved_uids))
 
     # ------------------------------------------------- Visibility & Layer States
-    def _sync_visibility_menu(self) -> None:
+    def _populate_visibility_menu(self) -> None:
+        self.menu_visibility.clear()
         has_sel = bool(self.selected_uids())
+
+        self.act_show_sel = self.menu_visibility.addAction(
+            theme_icon("mActionShowSelectedLayers.svg"), "Show Selected", self.show_selected
+        )
+        self.act_hide_sel = self.menu_visibility.addAction(
+            theme_icon("mActionHideSelectedLayers.svg"), "Hide Selected", self.hide_selected
+        )
+        self.act_toggle_sel = self.menu_visibility.addAction(
+            theme_icon("mActionToggleSelectedLayers.svg"), "Toggle Selected", self.toggle_selected
+        )
+        self.act_isolate = self.menu_visibility.addAction(
+            theme_icon("mActionHideDeselectedLayers.svg"),
+            "Show Only Selected (Isolate)",
+            self.isolate_selected,
+        )
         for act in (
             self.act_show_sel,
             self.act_hide_sel,
@@ -1267,39 +1239,56 @@ class RuleEditorDockWidget(QtWidgets.QDockWidget):
         ):
             act.setEnabled(has_sel)
 
-    def _populate_layer_states_menu(self) -> None:
-        self.menu_layer_states.clear()
+        self.menu_visibility.addSeparator()
+        self.menu_visibility.addAction(
+            theme_icon("mActionShowAllLayers.svg"),
+            "Show All (Filtered)",
+            lambda: self.set_all_filtered_enabled(True),
+        )
+        self.menu_visibility.addAction(
+            theme_icon("mActionHideAllLayers.svg"),
+            "Hide All (Filtered)",
+            lambda: self.set_all_filtered_enabled(False),
+        )
+        self.menu_visibility.addAction(
+            theme_icon("mActionInvertSelection.svg"),
+            "Invert Visibility (Filtered)",
+            self.invert_filtered,
+        )
+
         if self._current_layer is None or self._adapter is None:
             return
+
+        self.menu_visibility.addSeparator()
         states = LayerStateManager.list_presets(
             self._current_layer, self._adapter.mode_id
         )
         names = sorted(states.keys())
         if names:
             for name in names:
-                self.menu_layer_states.addAction(
+                self.menu_visibility.addAction(
                     theme_icon("mActionShowAllLayers.svg"),
                     name,
                     lambda _=False, n=name: self.apply_layer_state(n),
                 )
         else:
-            empty_act = self.menu_layer_states.addAction("(No saved layer states)")
+            empty_act = self.menu_visibility.addAction("(No saved layer states)")
             empty_act.setEnabled(False)
 
-        self.menu_layer_states.addSeparator()
-        self.menu_layer_states.addAction(
+        self.menu_visibility.addSeparator()
+        self.menu_visibility.addAction(
             theme_icon("mActionFileSave.svg"),
             "Save Layer State...",
             self.save_new_layer_state,
         )
         if names:
-            overwrite_menu = self.menu_layer_states.addMenu(
+            overwrite_menu = self.menu_visibility.addMenu(
                 theme_icon("mActionReplace.svg"), "Overwrite Layer State"
             )
-            rename_menu = self.menu_layer_states.addMenu(
+            rename_menu = self.menu_visibility.addMenu(
                 theme_icon("symbologyEdit.svg"), "Rename Layer State"
             )
-            delete_menu = self.menu_layer_states.addMenu(
+            delete_menu = self.menu_visibility.addMenu(
                 theme_icon("mActionDeleteSelected.svg"), "Delete Layer State"
             )
             for name in names:
@@ -1312,8 +1301,7 @@ class RuleEditorDockWidget(QtWidgets.QDockWidget):
                 delete_menu.addAction(
                     name, lambda _=False, n=name: self.delete_layer_state(n)
                 )
-        self.menu_layer_states.addSeparator()
-        self.menu_layer_states.addAction(
+        self.menu_visibility.addAction(
             theme_icon("mActionStyleManager.svg"),
             "Manage Layer States...",
             self.open_presets_dialog,
@@ -1771,7 +1759,6 @@ class RuleEditorDockWidget(QtWidgets.QDockWidget):
 
         for btn in (
             self.btn_visibility,
-            self.btn_layer_states,
             self.btn_refresh,
         ):
             btn.setEnabled(has_layer)
