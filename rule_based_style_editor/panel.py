@@ -77,8 +77,8 @@ class RuleEditorDockWidget(QtWidgets.QDockWidget):
     """Standalone dockable editor for Vector Tile and Rule-Based Vector rules."""
 
     def __init__(self, iface=None, parent=None) -> None:
-        super().__init__("Advanced Rule Symbology Editor", parent)
-        self.setObjectName("AdvancedRuleSymbologyEditorDock")
+        super().__init__("Rule Based Style Editor", parent)
+        self.setObjectName("RuleBasedStyleEditorDock")
         self._iface = iface
         self._history = UndoHistory()
         self._current_layer = None

@@ -1,4 +1,4 @@
-"""Automated PyQGIS & Qt tests for Advanced Rule-Based Symbology Editor.
+"""Automated PyQGIS & Qt tests for Rule Based Style Editor.
 
 Run against QGIS 4:
     /Applications/QGIS.app/Contents/MacOS/python -s -m unittest discover -s tests -v
@@ -44,15 +44,15 @@ REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
-import advanced_rule_symbology_editor as plugin_pkg
+import rule_based_style_editor as plugin_pkg
 from qgis.gui import QgsMapCanvas
-from advanced_rule_symbology_editor.adapters import (
+from rule_based_style_editor.adapters import (
     InspectedFeature,
     RuleBasedVectorAdapter,
     VectorTileLabelingAdapter,
     VectorTileSymbologyAdapter,
 )
-from advanced_rule_symbology_editor.bulk_dialogs import (
+from rule_based_style_editor.bulk_dialogs import (
     BulkRenameDialog,
     FilterReplaceDialog,
     HslColorDialog,
@@ -61,10 +61,10 @@ from advanced_rule_symbology_editor.bulk_dialogs import (
     SymbolStyleDialog,
     ZoomRangeDialog,
 )
-from advanced_rule_symbology_editor.inspect_tool import RuleInspectMapTool
-from advanced_rule_symbology_editor.panel import ROLE_IS_GROUP, ROLE_UID, RuleEditorDockWidget
-from advanced_rule_symbology_editor.presets import PresetManager, UndoHistory
-from advanced_rule_symbology_editor.qt_compat import CheckState
+from rule_based_style_editor.inspect_tool import RuleInspectMapTool
+from rule_based_style_editor.panel import ROLE_IS_GROUP, ROLE_UID, RuleEditorDockWidget
+from rule_based_style_editor.presets import PresetManager, UndoHistory
+from rule_based_style_editor.qt_compat import CheckState
 
 _QGS_APP = None
 

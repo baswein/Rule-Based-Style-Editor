@@ -11,10 +11,10 @@ from .panel import RuleEditorDockWidget
 from .qt_compat import DockWidgetArea, QAction
 
 
-class AdvancedRuleSymbologyEditorPlugin:
-    """QGIS plugin managing the Advanced Rule-Based Symbology Editor dock panel."""
+class RuleBasedStyleEditorPlugin:
+    """QGIS plugin managing the Rule Based Style Editor dock panel."""
 
-    MENU_NAME = "&Advanced Rule Symbology Editor"
+    MENU_NAME = "&Rule Based Style Editor"
 
     def __init__(self, iface) -> None:
         self.iface = iface
@@ -31,9 +31,9 @@ class AdvancedRuleSymbologyEditorPlugin:
         self.iface.addDockWidget(DockWidgetArea.RightDockWidgetArea, self.dock_widget)
         self.dock_widget.hide()
 
-        self.action = QAction(icon, "Advanced Rule Symbology Editor", self.iface.mainWindow())
+        self.action = QAction(icon, "Rule Based Style Editor", self.iface.mainWindow())
         self.action.setCheckable(True)
-        self.action.setToolTip("Open Advanced Rule-Based Symbology Editor panel")
+        self.action.setToolTip("Open Rule Based Style Editor panel")
         self.action.toggled.connect(self._toggle_panel)
         self.dock_widget.visibilityChanged.connect(self._sync_action_state)
 
