@@ -4,14 +4,25 @@ qgisMinimumVersion=3.28
 qgisMaximumVersion=4.99
 supportsQt6=True
 description=Bulk visibility controls and rule editing for Vector Tile symbology/labeling and Rule-Based vector layers.
-version=0.1.1
-author=Bas
-email=bas@example.com
+version=0.1.2
+author=Sebastian Gutwein
+email=15817745+baswein@users.noreply.github.com
+license=GPL-2.0-or-later
 about=A dockable panel providing Layers-panel-style visibility controls (Show/Hide/Isolate/Invert/Layer States/Undo), native Symbol and Text Format editors, canvas Inspect matching, and inline bulk editing (zoom/scale ranges, opacity, HSL color adjustments with data-defined expression support, stroke width, filter expressions, and sub-layer grouping) for OSM Vector Tile layers and Rule-Based Vector layers.
 tracker=https://github.com/baswein/Rule-Based-Style-Editor/issues
 repository=https://github.com/baswein/Rule-Based-Style-Editor
+homepage=https://github.com/baswein/Rule-Based-Style-Editor
 category=Layers
 icon=icons/plugin_icon.svg
 tags=symbology,vector tiles,rule-based,osm,bulk edit,visibility,styling
 experimental=False
 deprecated=False
+changelog=0.1.2
+    - Fix Qt lifecycle cleanup guards and defer dock loading until visible
+    - Preserve tree scroll position on rebuilds and switch to native QGIS widgets
+    - Split control bars into compact narrow-dock rows
+    - Add ruff config, Makefile, CI workflow, and expanded headless tests
+    0.1.1
+    - Update plugin icon
+    0.1.0
+    - Initial release of Rule Based Style Editor

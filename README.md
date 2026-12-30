@@ -26,7 +26,7 @@ Compatible with both **QGIS 3.x (PyQt5)** and **QGIS 4.x (PyQt6)**.
 
 ## Installation
 
-Install `dist/rule_based_style_editor-0.1.0.zip` via **Plugins → Manage and Install Plugins... → Install from ZIP**, or symlink `rule_based_style_editor/` into your QGIS profile's `python/plugins/` directory using:
+Install `dist/rule_based_style_editor-0.1.2.zip` via **Plugins → Manage and Install Plugins... → Install from ZIP**, or symlink `rule_based_style_editor/` into your QGIS profile's `python/plugins/` directory using:
 
 ```bash
 ./scripts/install_plugin.sh

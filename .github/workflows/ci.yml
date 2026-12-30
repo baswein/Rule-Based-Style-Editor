@@ -38,6 +38,7 @@ jobs:
               assert all(n.startswith("rule_based_style_editor/") for n in names), names
               assert "rule_based_style_editor/__init__.py" in names
               assert "rule_based_style_editor/metadata.txt" in names
+              assert "rule_based_style_editor/LICENSE" in names
               bad = [n for n in names if "__pycache__" in n or n.endswith((".pyc", ".pyo", ".ts"))]
               assert not bad, f"Unexpected artifacts in zip: {bad}"
               meta = zf.read("rule_based_style_editor/metadata.txt").decode("utf-8")
@@ -53,9 +54,15 @@ jobs:
               "description",
               "about",
               "author",
+              "email",
+              "license",
+              "homepage",
               "repository",
               "tracker",
+              "category",
+              "tags",
               "icon",
+              "changelog",
           ]
           missing = [k for k in required if not cfg["general"].get(k)]
           assert not missing, f"Missing metadata.txt keys: {missing}"

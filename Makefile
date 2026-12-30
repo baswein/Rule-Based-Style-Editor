@@ -33,8 +33,10 @@ test-all: test test-qgis3
 package:
 	mkdir -p dist
 	rm -f "dist/$(PLUGIN_NAME)-$(VERSION).zip"
-	zip -r "dist/$(PLUGIN_NAME)-$(VERSION).zip" "$(PLUGIN_NAME)" \
-		-x "*/__pycache__/*" "*.pyc" "*.pyo" "*/.DS_Store" "*.DS_Store"
+	cp LICENSE "$(PLUGIN_NAME)/LICENSE" && \
+	( zip -r "dist/$(PLUGIN_NAME)-$(VERSION).zip" "$(PLUGIN_NAME)" \
+		-x "*/__pycache__/*" "*.pyc" "*.pyo" "*/.DS_Store" "*.DS_Store"; \
+	  rc=$$?; rm -f "$(PLUGIN_NAME)/LICENSE"; exit $$rc )
 
 clean:
 	rm -rf dist build .pytest_cache symbology-style.db
