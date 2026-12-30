@@ -7,12 +7,22 @@ from typing import Optional
 from qgis.PyQt import QtCore, QtGui, QtWidgets
 from qgis.gui import (
     QgsColorButton,
+    QgsDoubleSpinBox,
+    QgsFilterLineEdit,
     QgsOpacityWidget,
     QgsScaleRangeWidget,
+    QgsSpinBox,
 )
 
 from .presets import PresetManager
 from .qt_compat import DialogCode, Orientation, exec_dialog
+
+
+def _make_filter_line_edit() -> QgsFilterLineEdit:
+    edit = QgsFilterLineEdit()
+    edit.setShowSearchIcon(False)
+    edit.setShowClearButton(True)
+    return edit
 
 
 class ZoomRangeDialog(QtWidgets.QDialog):
@@ -32,19 +42,22 @@ class ZoomRangeDialog(QtWidgets.QDialog):
         form = QtWidgets.QFormLayout()
         self.chk_min = QtWidgets.QCheckBox("Min zoom (-1 = no limit):")
         self.chk_min.setChecked(True)
-        self.spin_min = QtWidgets.QSpinBox()
+        self.spin_min = QgsSpinBox()
+        self.spin_min.setShowClearButton(False)
         self.spin_min.setRange(-1, 24)
         self.spin_min.setValue(0)
         form.addRow(self.chk_min, self.spin_min)
 
         self.chk_max = QtWidgets.QCheckBox("Max zoom (-1 = no limit):")
         self.chk_max.setChecked(True)
-        self.spin_max = QtWidgets.QSpinBox()
+        self.spin_max = QgsSpinBox()
+        self.spin_max.setShowClearButton(False)
         self.spin_max.setRange(-1, 24)
         self.spin_max.setValue(22)
         form.addRow(self.chk_max, self.spin_max)
 
-        self.spin_offset = QtWidgets.QSpinBox()
+        self.spin_offset = QgsSpinBox()
+        self.spin_offset.setShowClearButton(False)
         self.spin_offset.setRange(-24, 24)
         self.spin_offset.setValue(1)
         self.spin_offset.setEnabled(False)
@@ -152,7 +165,8 @@ class SymbolStyleDialog(QtWidgets.QDialog):
 
         # Width / size scaling
         self.chk_width = QtWidgets.QCheckBox("Scale line width / marker size (x):")
-        self.spin_width_factor = QtWidgets.QDoubleSpinBox()
+        self.spin_width_factor = QgsDoubleSpinBox()
+        self.spin_width_factor.setShowClearButton(False)
         self.spin_width_factor.setRange(0.05, 20.0)
         self.spin_width_factor.setSingleStep(0.1)
         self.spin_width_factor.setValue(1.0)
@@ -206,8 +220,8 @@ class FilterReplaceDialog(QtWidgets.QDialog):
         layout = QtWidgets.QVBoxLayout(self)
         form = QtWidgets.QFormLayout()
 
-        self.edit_find = QtWidgets.QLineEdit()
-        self.edit_replace = QtWidgets.QLineEdit()
+        self.edit_find = _make_filter_line_edit()
+        self.edit_replace = _make_filter_line_edit()
         self.chk_regex = QtWidgets.QCheckBox("Use regular expression")
 
         form.addRow("Find:", self.edit_find)
@@ -240,10 +254,10 @@ class BulkRenameDialog(QtWidgets.QDialog):
         layout = QtWidgets.QVBoxLayout(self)
         form = QtWidgets.QFormLayout()
 
-        self.edit_find = QtWidgets.QLineEdit()
-        self.edit_replace = QtWidgets.QLineEdit()
-        self.edit_prefix = QtWidgets.QLineEdit()
-        self.edit_suffix = QtWidgets.QLineEdit()
+        self.edit_find = _make_filter_line_edit()
+        self.edit_replace = _make_filter_line_edit()
+        self.edit_prefix = _make_filter_line_edit()
+        self.edit_suffix = _make_filter_line_edit()
 
         form.addRow("Find in name:", self.edit_find)
         form.addRow("Replace with:", self.edit_replace)
@@ -283,7 +297,7 @@ class PresetDialog(QtWidgets.QDialog):
 
         layout = QtWidgets.QVBoxLayout(self)
         save_row = QtWidgets.QHBoxLayout()
-        self.edit_name = QtWidgets.QLineEdit()
+        self.edit_name = _make_filter_line_edit()
         self.edit_name.setPlaceholderText("New layer state name (e.g. Roads Only)")
         self.btn_save = QtWidgets.QPushButton("Save New")
         self.btn_save.clicked.connect(self._save_preset)

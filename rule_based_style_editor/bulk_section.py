@@ -8,9 +8,11 @@ from qgis.PyQt import QtCore, QtGui, QtWidgets
 from qgis.gui import (
     QgsCollapsibleGroupBox,
     QgsColorButton,
+    QgsDoubleSpinBox,
     QgsFilterLineEdit,
     QgsOpacityWidget,
     QgsScaleRangeWidget,
+    QgsSpinBox,
 )
 
 from .adapters import VectorTileLabelingAdapter
@@ -72,38 +74,35 @@ class BulkEditSection(QtWidgets.QWidget):
         layout.setContentsMargins(4, 6, 4, 4)
         layout.setSpacing(5)
 
-        # Zoom row (Vector Tiles)
+        # Zoom rows (Vector Tiles, split into two compact rows for narrow docks)
         self.zoom_widget = QtWidgets.QWidget()
-        z_row = QtWidgets.QHBoxLayout(self.zoom_widget)
-        z_row.setContentsMargins(0, 0, 0, 0)
-        z_row.setSpacing(4)
-        self.spin_min_zoom = QtWidgets.QSpinBox()
-        self.spin_min_zoom.setRange(-1, 24)
-        self.spin_min_zoom.setValue(0)
-        self.spin_min_zoom.setPrefix("Min z")
-        self.spin_max_zoom = QtWidgets.QSpinBox()
-        self.spin_max_zoom.setRange(-1, 24)
-        self.spin_max_zoom.setValue(22)
-        self.spin_max_zoom.setPrefix("Max z")
+        z_vbox = QtWidgets.QVBoxLayout(self.zoom_widget)
+        z_vbox.setContentsMargins(0, 0, 0, 0)
+        z_vbox.setSpacing(4)
+
+        z_row1 = QtWidgets.QHBoxLayout()
+        z_row1.setContentsMargins(0, 0, 0, 0)
+        z_row1.setSpacing(4)
+        self.spin_min_zoom = self._make_spin_box(-1, 24, 0, "Min z")
+        self.spin_max_zoom = self._make_spin_box(-1, 24, 22, "Max z")
         self.btn_apply_zoom = QtWidgets.QPushButton("Set Zoom")
         self.btn_apply_zoom.clicked.connect(self._apply_zoom)
+        z_row1.addWidget(self.spin_min_zoom, 1)
+        z_row1.addWidget(self.spin_max_zoom, 1)
+        z_row1.addWidget(self.btn_apply_zoom)
 
-        self.spin_zoom_shift = QtWidgets.QSpinBox()
-        self.spin_zoom_shift.setRange(-24, 24)
-        self.spin_zoom_shift.setValue(1)
-        self.spin_zoom_shift.setPrefix("Shift ")
+        z_row2 = QtWidgets.QHBoxLayout()
+        z_row2.setContentsMargins(0, 0, 0, 0)
+        z_row2.setSpacing(4)
+        self.spin_zoom_shift = self._make_spin_box(-24, 24, 1, "Shift ")
         self.btn_shift_zoom = QtWidgets.QPushButton("Shift")
         self.btn_shift_zoom.clicked.connect(self._shift_zoom)
+        z_row2.addWidget(self.spin_zoom_shift)
+        z_row2.addWidget(self.btn_shift_zoom)
+        z_row2.addStretch(1)
 
-        for w in (
-            self.spin_min_zoom,
-            self.spin_max_zoom,
-            self.btn_apply_zoom,
-            self.spin_zoom_shift,
-            self.btn_shift_zoom,
-        ):
-            z_row.addWidget(w)
-        z_row.addStretch(1)
+        z_vbox.addLayout(z_row1)
+        z_vbox.addLayout(z_row2)
         layout.addWidget(self.zoom_widget)
 
         # Scale row (Rule-Based Vector, native QGIS scale range widget)
@@ -131,9 +130,9 @@ class BulkEditSection(QtWidgets.QWidget):
         op_row.addWidget(self.btn_apply_opacity)
         layout.addLayout(op_row)
 
-        # Color (native QgsColorButton), Width, and Label Buffer row
-        style_row = QtWidgets.QHBoxLayout()
-        style_row.setSpacing(4)
+        # Color (native QgsColorButton), Width, and Label Buffer rows
+        color_row = QtWidgets.QHBoxLayout()
+        color_row.setSpacing(4)
         self.btn_color_picker = QgsColorButton()
         self.btn_color_picker.setAllowOpacity(True)
         self.btn_color_picker.setColorDialogTitle("Set Symbol / Label Color")
@@ -143,27 +142,32 @@ class BulkEditSection(QtWidgets.QWidget):
         self.btn_apply_color.clicked.connect(
             lambda: self._apply_picked_color(self.btn_color_picker.color())
         )
-        self.spin_width_factor = QtWidgets.QDoubleSpinBox()
+        self.btn_buffer_on = QtWidgets.QPushButton("Buffer On")
+        self.btn_buffer_on.clicked.connect(lambda: self._apply_label_buffer(True))
+        self.btn_buffer_off = QtWidgets.QPushButton("Buffer Off")
+        self.btn_buffer_off.clicked.connect(lambda: self._apply_label_buffer(False))
+
+        color_row.addWidget(self.btn_color_picker)
+        color_row.addWidget(self.btn_apply_color)
+        color_row.addWidget(self.btn_buffer_on)
+        color_row.addWidget(self.btn_buffer_off)
+        color_row.addStretch(1)
+        layout.addLayout(color_row)
+
+        width_row = QtWidgets.QHBoxLayout()
+        width_row.setSpacing(4)
+        self.spin_width_factor = QgsDoubleSpinBox()
+        self.spin_width_factor.setShowClearButton(False)
         self.spin_width_factor.setRange(0.05, 20.0)
         self.spin_width_factor.setSingleStep(0.1)
         self.spin_width_factor.setValue(1.0)
         self.spin_width_factor.setPrefix("Width ×")
         self.btn_scale_width = QtWidgets.QPushButton("Scale Width")
         self.btn_scale_width.clicked.connect(self._apply_width_scale)
-
-        self.btn_buffer_on = QtWidgets.QPushButton("Buffer On")
-        self.btn_buffer_on.clicked.connect(lambda: self._apply_label_buffer(True))
-        self.btn_buffer_off = QtWidgets.QPushButton("Buffer Off")
-        self.btn_buffer_off.clicked.connect(lambda: self._apply_label_buffer(False))
-
-        style_row.addWidget(self.btn_color_picker)
-        style_row.addWidget(self.btn_apply_color)
-        style_row.addWidget(self.spin_width_factor)
-        style_row.addWidget(self.btn_scale_width)
-        style_row.addWidget(self.btn_buffer_on)
-        style_row.addWidget(self.btn_buffer_off)
-        style_row.addStretch(1)
-        layout.addLayout(style_row)
+        width_row.addWidget(self.spin_width_factor)
+        width_row.addWidget(self.btn_scale_width)
+        width_row.addStretch(1)
+        layout.addLayout(width_row)
         return page
 
     def _build_hsl_tab(self) -> QtWidgets.QWidget:
@@ -195,6 +199,11 @@ class BulkEditSection(QtWidgets.QWidget):
                 lambda _=False, hv=h, sv=s, lv=l: self.set_hsl_values(hv, sv, lv)
             )
             presets_row.addWidget(btn)
+        presets_row.addStretch(1)
+        layout.addLayout(presets_row)
+
+        actions_row = QtWidgets.QHBoxLayout()
+        actions_row.setSpacing(4)
         self.chk_hsl_preview = QtWidgets.QCheckBox("Live preview")
         self.chk_hsl_preview.setChecked(True)
         self.chk_hsl_preview.toggled.connect(self._on_hsl_preview_toggled)
@@ -202,11 +211,11 @@ class BulkEditSection(QtWidgets.QWidget):
         self.btn_hsl_apply.clicked.connect(self.commit_hsl)
         self.btn_hsl_reset = QtWidgets.QPushButton("Reset")
         self.btn_hsl_reset.clicked.connect(self.revert_hsl_preview)
-        presets_row.addWidget(self.chk_hsl_preview)
-        presets_row.addStretch(1)
-        presets_row.addWidget(self.btn_hsl_apply)
-        presets_row.addWidget(self.btn_hsl_reset)
-        layout.addLayout(presets_row)
+        actions_row.addWidget(self.chk_hsl_preview)
+        actions_row.addStretch(1)
+        actions_row.addWidget(self.btn_hsl_apply)
+        actions_row.addWidget(self.btn_hsl_reset)
+        layout.addLayout(actions_row)
         return page
 
     def _build_rules_tab(self) -> QtWidgets.QWidget:
@@ -218,12 +227,8 @@ class BulkEditSection(QtWidgets.QWidget):
         # Filter replace row
         f_row = QtWidgets.QHBoxLayout()
         f_row.setSpacing(4)
-        self.edit_filter_find = QgsFilterLineEdit()
-        self.edit_filter_find.setShowSearchIcon(False)
-        self.edit_filter_find.setPlaceholderText("Filter find...")
-        self.edit_filter_replace = QgsFilterLineEdit()
-        self.edit_filter_replace.setShowSearchIcon(False)
-        self.edit_filter_replace.setPlaceholderText("Replace with...")
+        self.edit_filter_find = self._make_filter_input("Filter find...")
+        self.edit_filter_replace = self._make_filter_input("Replace with...")
         self.chk_filter_regex = QtWidgets.QCheckBox("Regex")
         self.btn_apply_filter = QtWidgets.QPushButton("Replace Filter")
         self.btn_apply_filter.clicked.connect(self._apply_filter_replace)
@@ -233,35 +238,42 @@ class BulkEditSection(QtWidgets.QWidget):
         f_row.addWidget(self.btn_apply_filter)
         layout.addLayout(f_row)
 
-        # Rename row
-        r_row = QtWidgets.QHBoxLayout()
-        r_row.setSpacing(4)
-        self.edit_rename_prefix = QtWidgets.QLineEdit()
-        self.edit_rename_prefix.setPlaceholderText("Prefix")
-        self.edit_rename_suffix = QtWidgets.QLineEdit()
-        self.edit_rename_suffix.setPlaceholderText("Suffix")
-        self.edit_rename_find = QtWidgets.QLineEdit()
-        self.edit_rename_find.setPlaceholderText("Name find")
-        self.edit_rename_replace = QtWidgets.QLineEdit()
-        self.edit_rename_replace.setPlaceholderText("Replace")
+        # Rename rows (split into two compact rows)
+        r_row1 = QtWidgets.QHBoxLayout()
+        r_row1.setSpacing(4)
+        self.edit_rename_prefix = self._make_filter_input("Prefix")
+        self.edit_rename_suffix = self._make_filter_input("Suffix")
+        r_row1.addWidget(self.edit_rename_prefix, 1)
+        r_row1.addWidget(self.edit_rename_suffix, 1)
+        layout.addLayout(r_row1)
+
+        r_row2 = QtWidgets.QHBoxLayout()
+        r_row2.setSpacing(4)
+        self.edit_rename_find = self._make_filter_input("Name find")
+        self.edit_rename_replace = self._make_filter_input("Replace")
         self.btn_apply_rename = QtWidgets.QPushButton("Rename")
         self.btn_apply_rename.clicked.connect(self._apply_rename)
-        r_row.addWidget(self.edit_rename_prefix, 1)
-        r_row.addWidget(self.edit_rename_suffix, 1)
-        r_row.addWidget(self.edit_rename_find, 1)
-        r_row.addWidget(self.edit_rename_replace, 1)
-        r_row.addWidget(self.btn_apply_rename)
-        layout.addLayout(r_row)
+        r_row2.addWidget(self.edit_rename_find, 1)
+        r_row2.addWidget(self.edit_rename_replace, 1)
+        r_row2.addWidget(self.btn_apply_rename)
+        layout.addLayout(r_row2)
 
-        # Sublayer & structure row
-        s_row = QtWidgets.QHBoxLayout()
-        s_row.setSpacing(4)
+        sub_row = QtWidgets.QHBoxLayout()
+        sub_row.setSpacing(4)
         self.combo_assign_sublayer = QtWidgets.QComboBox()
         self.combo_assign_sublayer.setEditable(True)
-        self.combo_assign_sublayer.setMinimumWidth(110)
+        self.combo_assign_sublayer.setSizeAdjustPolicy(
+            QtWidgets.QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
+        )
+        self.combo_assign_sublayer.setMinimumContentsLength(7)
         self.btn_assign_sublayer = QtWidgets.QPushButton("Set Sub-layer")
         self.btn_assign_sublayer.clicked.connect(self._apply_sublayer)
+        sub_row.addWidget(self.combo_assign_sublayer, 1)
+        sub_row.addWidget(self.btn_assign_sublayer)
+        layout.addLayout(sub_row)
 
+        struct_row = QtWidgets.QHBoxLayout()
+        struct_row.setSpacing(4)
         self.btn_duplicate = QtWidgets.QToolButton()
         self.btn_duplicate.setAutoRaise(True)
         self.btn_duplicate.setIcon(theme_icon("mActionDuplicateLayer.svg"))
@@ -284,9 +296,6 @@ class BulkEditSection(QtWidgets.QWidget):
             "mActionDeleteSelected.svg", "Delete selected rules", self._panel.delete_selected
         )
 
-        s_row.addWidget(self.combo_assign_sublayer, 1)
-        s_row.addWidget(self.btn_assign_sublayer)
-        s_row.addStretch(1)
         for btn in (
             self.btn_duplicate,
             self.btn_move_up,
@@ -295,9 +304,27 @@ class BulkEditSection(QtWidgets.QWidget):
             self.btn_move_bottom,
             self.btn_delete,
         ):
-            s_row.addWidget(btn)
-        layout.addLayout(s_row)
+            struct_row.addWidget(btn)
+        struct_row.addStretch(1)
+        layout.addLayout(struct_row)
         return page
+
+    @staticmethod
+    def _make_spin_box(min_val: int, max_val: int, value: int, prefix: str) -> QgsSpinBox:
+        spin = QgsSpinBox()
+        spin.setShowClearButton(False)
+        spin.setRange(min_val, max_val)
+        spin.setValue(value)
+        spin.setPrefix(prefix)
+        return spin
+
+    @staticmethod
+    def _make_filter_input(placeholder: str) -> QgsFilterLineEdit:
+        edit = QgsFilterLineEdit()
+        edit.setShowSearchIcon(False)
+        edit.setShowClearButton(True)
+        edit.setPlaceholderText(placeholder)
+        return edit
 
     def _struct_btn(self, icon_name: str, tooltip: str, slot) -> QtWidgets.QToolButton:
         btn = QtWidgets.QToolButton(self)

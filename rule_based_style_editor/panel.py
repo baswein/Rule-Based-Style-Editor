@@ -8,6 +8,7 @@ from typing import Dict, List, Optional, Set
 from qgis.PyQt import QtCore, QtGui, QtWidgets
 from qgis.core import QgsProject, QgsStyle
 from qgis.gui import (
+    QgsDockWidget,
     QgsFilterLineEdit,
     QgsPanelWidget,
     QgsPanelWidgetStack,
@@ -73,7 +74,7 @@ def _format_zoom_scale(rec: RuleRecord, uses_zoom: bool) -> str:
     return f"{lo} – {hi}"
 
 
-class RuleEditorDockWidget(QtWidgets.QDockWidget):
+class RuleEditorDockWidget(QgsDockWidget):
     """Standalone dockable editor for Vector Tile and Rule-Based Vector rules."""
 
     def __init__(self, iface=None, parent=None) -> None:
@@ -140,10 +141,7 @@ class RuleEditorDockWidget(QtWidgets.QDockWidget):
         top_row = QtWidgets.QHBoxLayout()
         top_row.setSpacing(3)
         self.combo_layer = QtWidgets.QComboBox()
-        self.combo_layer.setSizeAdjustPolicy(
-            QtWidgets.QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
-        )
-        self.combo_layer.setMinimumContentsLength(14)
+        self._configure_compact_combo(self.combo_layer, min_chars=8)
 
         self.btn_follow_active = self._make_icon_btn(
             "mIconSnappingActiveLayer.svg",
@@ -177,28 +175,13 @@ class RuleEditorDockWidget(QtWidgets.QDockWidget):
         self.mode_tabs.setVisible(False)
         root.addWidget(self.mode_tabs)
 
-        # 2. Search & Filter Row
-        filter_row = QtWidgets.QHBoxLayout()
-        filter_row.setSpacing(3)
+        # 2. Search & Filter Rows (split into two compact rows for narrow docks)
+        search_row = QtWidgets.QHBoxLayout()
+        search_row.setSpacing(3)
         self.edit_search = QgsFilterLineEdit()
         self.edit_search.setShowSearchIcon(True)
         self.edit_search.setShowClearButton(True)
         self.edit_search.setPlaceholderText("Filter by name, sub-layer, or expression...")
-
-        self.combo_sublayer = QtWidgets.QComboBox()
-        self.combo_sublayer.setToolTip("Filter by vector tile sub-layer")
-
-        self.combo_geom = QtWidgets.QComboBox()
-        self.combo_geom.addItem("All Geom", "all")
-        self.combo_geom.addItem("Point", "Point")
-        self.combo_geom.addItem("Line", "Line")
-        self.combo_geom.addItem("Polygon", "Polygon")
-
-        self.combo_state = QtWidgets.QComboBox()
-        self.combo_state.addItem("All States", "all")
-        self.combo_state.addItem("Enabled Only", "enabled")
-        self.combo_state.addItem("Disabled Only", "disabled")
-        self.combo_state.addItem("Active at View", "view")
 
         self.chk_group_sublayer = self._make_icon_btn(
             "mActionGroupItems.svg",
@@ -207,12 +190,34 @@ class RuleEditorDockWidget(QtWidgets.QDockWidget):
             checkable=True,
             checked=True,
         )
+        search_row.addWidget(self.edit_search, 1)
+        search_row.addWidget(self.chk_group_sublayer)
+        root.addLayout(search_row)
 
-        filter_row.addWidget(self.edit_search, 2)
-        filter_row.addWidget(self.combo_sublayer)
+        filter_row = QtWidgets.QHBoxLayout()
+        filter_row.setSpacing(3)
+
+        self.combo_sublayer = QtWidgets.QComboBox()
+        self._configure_compact_combo(self.combo_sublayer, min_chars=7)
+        self.combo_sublayer.setToolTip("Filter by vector tile sub-layer")
+
+        self.combo_geom = QtWidgets.QComboBox()
+        self._configure_compact_combo(self.combo_geom, min_chars=6)
+        self.combo_geom.addItem("All Geom", "all")
+        self.combo_geom.addItem("Point", "Point")
+        self.combo_geom.addItem("Line", "Line")
+        self.combo_geom.addItem("Polygon", "Polygon")
+
+        self.combo_state = QtWidgets.QComboBox()
+        self._configure_compact_combo(self.combo_state, min_chars=6)
+        self.combo_state.addItem("All States", "all")
+        self.combo_state.addItem("Enabled Only", "enabled")
+        self.combo_state.addItem("Disabled Only", "disabled")
+        self.combo_state.addItem("Active at View", "view")
+
+        filter_row.addWidget(self.combo_sublayer, 1)
         filter_row.addWidget(self.combo_geom)
         filter_row.addWidget(self.combo_state)
-        filter_row.addWidget(self.chk_group_sublayer)
         root.addLayout(filter_row)
 
         # 3. Layers-Panel-Style Visibility & Themes/Layer States Toolbar
@@ -296,14 +301,15 @@ class RuleEditorDockWidget(QtWidgets.QDockWidget):
         self.panel_stack.setMainPanel(self.main_panel)
         self.setWidget(self.panel_stack)
 
+    @staticmethod
+    def _configure_compact_combo(combo: QtWidgets.QComboBox, min_chars: int = 7) -> None:
+        combo.setSizeAdjustPolicy(
+            QtWidgets.QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
+        )
+        combo.setMinimumContentsLength(min_chars)
+
     def _qgis_icon_size(self) -> QtCore.QSize:
-        if self._iface is not None and hasattr(self._iface, "iconSize"):
-            try:
-                sz = self._iface.iconSize()
-                if sz.isValid():
-                    return sz
-            except Exception:
-                pass
+        # Keep dock/tab icons compact (16x16) instead of main-toolbar size.
         return QtCore.QSize(16, 16)
 
     def _make_qgis_toolbar(self) -> QtWidgets.QToolBar:
@@ -800,13 +806,20 @@ class RuleEditorDockWidget(QtWidgets.QDockWidget):
             f"{rec.name}\n{rec.symbol_summary}\nFilter: {rec.filter_expr or '(none)'}",
         )
         if not rec.enabled:
-            muted = QtGui.QColor(135, 135, 135)
+            muted = QtWidgets.QApplication.palette().color(
+                QtGui.QPalette.ColorGroup.Disabled, QtGui.QPalette.ColorRole.Text
+            )
             for col in range(5):
                 item.setForeground(col, QtGui.QBrush(muted))
         return item
 
+    def _restore_tree_scroll(self, scroll_value: int) -> None:
+        if not self._cleaned_up and hasattr(self, "tree") and not is_qt_deleted(self.tree):
+            self.tree.verticalScrollBar().setValue(scroll_value)
+
     def _rebuild_tree(self, preserve_selection: Set[str]) -> None:
         self._capture_group_expand_state()
+        scroll_value = self.tree.verticalScrollBar().value()
         self._populating = True
         try:
             self.tree.clear()
@@ -872,6 +885,8 @@ class RuleEditorDockWidget(QtWidgets.QDockWidget):
         finally:
             self._populating = False
 
+        self._restore_tree_scroll(scroll_value)
+        QtCore.QTimer.singleShot(0, lambda v=scroll_value: self._restore_tree_scroll(v))
         self._update_status_and_buttons()
 
     # ------------------------------------------------------- Selection Helpers
