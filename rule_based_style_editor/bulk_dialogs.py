@@ -7,7 +7,6 @@ from typing import Optional
 from qgis.PyQt import QtCore, QtGui, QtWidgets
 from qgis.gui import (
     QgsColorButton,
-    QgsFilterLineEdit,
     QgsOpacityWidget,
     QgsScaleRangeWidget,
 )

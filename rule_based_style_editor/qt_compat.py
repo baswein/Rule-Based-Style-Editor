@@ -24,15 +24,6 @@ def theme_icon(name: str) -> QtGui.QIcon:
     return QgsApplication.getThemeIcon(name)
 
 
-def enum_member(enum_cls, scoped_name, legacy_container=None, legacy_name=None):
-    """Return a Qt5/Qt6 compatible enum value."""
-    if hasattr(enum_cls, scoped_name):
-        return getattr(enum_cls, scoped_name)
-    if legacy_container is not None:
-        return getattr(legacy_container, legacy_name or scoped_name)
-    raise AttributeError(f"Cannot resolve enum member {scoped_name} on {enum_cls}")
-
-
 # Scoped Qt enums that work identically in PyQt5 (via qgis.PyQt) and PyQt6.
 CheckState = QtCore.Qt.CheckState
 ItemDataRole = QtCore.Qt.ItemDataRole
@@ -52,7 +43,7 @@ DialogCode = QtWidgets.QDialog.DialogCode
 
 def get_qaction_class():
     """Return QAction compatible with both Qt5 and Qt6."""
-    return getattr(QtGui, "QAction", None) or getattr(QtWidgets, "QAction")
+    return getattr(QtGui, "QAction", None) or QtWidgets.QAction
 
 
 QAction = get_qaction_class()
@@ -96,6 +87,13 @@ def normalize_geometry_type(geom_type) -> int:
         return int(geom_type)
     except (TypeError, ValueError):
         return -1
+
+
+def is_unknown_geometry_type(geom_type) -> bool:
+    """Return True if *geom_type* represents an unknown geometry type."""
+    code = normalize_geometry_type(geom_type)
+    unknown_codes = {int(Qgis.GeometryType.Unknown), int(QgsWkbTypes.UnknownGeometry)}
+    return code in unknown_codes
 
 
 def geometry_type_label(geom_type) -> str:

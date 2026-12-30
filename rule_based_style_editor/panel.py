@@ -90,6 +90,7 @@ class RuleEditorDockWidget(QtWidgets.QDockWidget):
         self._visible_records: List[RuleRecord] = []
         self._populating = False
         self._cleaned_up = False
+        self._initial_loaded = False
         self._group_expand_state: Dict[str, bool] = {}
         self._pending_checks: List[tuple] = []
         self._inspected_uids: Optional[Set[str]] = None
@@ -114,6 +115,16 @@ class RuleEditorDockWidget(QtWidgets.QDockWidget):
 
         self._build_ui()
         self._connect_signals()
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        if not self._initial_loaded and not self._cleaned_up:
+            QtCore.QTimer.singleShot(0, self.ensure_loaded)
+
+    def ensure_loaded(self) -> None:
+        """Populate layers/rules lazily once the dock becomes visible."""
+        if self._initial_loaded or self._cleaned_up or is_qt_deleted(self):
+            return
         self.refresh_layer_list(select_active=True)
 
     # ------------------------------------------------------------------ UI setup
@@ -391,25 +402,40 @@ class RuleEditorDockWidget(QtWidgets.QDockWidget):
         self._deactivate_inspect_tool()
         self._disconnect_layer_signals()
         project = QgsProject.instance()
-        for sig, slot in (
-            (project.layersAdded, self._on_project_layers_changed),
-            (project.layersWillBeRemoved, self._on_layers_will_be_removed),
-            (project.layersRemoved, self._on_project_layers_changed),
-        ):
-            try:
-                sig.disconnect(slot)
-            except Exception:
-                pass
-        if self._iface is not None:
+        if not is_qt_deleted(project):
+            for sig, slot in (
+                (project.layersAdded, self._on_project_layers_changed),
+                (project.layersWillBeRemoved, self._on_layers_will_be_removed),
+                (project.layersRemoved, self._on_project_layers_changed),
+            ):
+                try:
+                    sig.disconnect(slot)
+                except Exception:
+                    pass
+        if not is_qt_deleted(self._iface):
             try:
                 self._iface.currentLayerChanged.disconnect(self._on_iface_current_layer_changed)
             except Exception:
                 pass
-            canvas = self._iface.mapCanvas()
-            if canvas is not None:
+            try:
+                canvas = self._iface.mapCanvas()
+            except Exception:
+                canvas = None
+            if not is_qt_deleted(canvas):
                 try:
                     canvas.scaleChanged.disconnect(self._on_canvas_scale_changed)
                 except Exception:
+                    pass
+        if hasattr(self, "tree") and not is_qt_deleted(self.tree):
+            try:
+                self.tree.blockSignals(True)
+                self.tree.clear()
+            except RuntimeError:
+                pass
+            finally:
+                try:
+                    self.tree.blockSignals(False)
+                except RuntimeError:
                     pass
 
     # ------------------------------------------------------------- Layer & Mode
@@ -440,7 +466,7 @@ class RuleEditorDockWidget(QtWidgets.QDockWidget):
         self._connected_layer = layer
 
     def _on_external_layer_style_changed(self) -> None:
-        if not self._populating and not self._cleaned_up:
+        if not self._populating and not self._cleaned_up and not is_qt_deleted(self):
             self._reload_timer.start()
 
     def _on_layers_will_be_removed(self, layer_ids: List[str]) -> None:
@@ -470,14 +496,16 @@ class RuleEditorDockWidget(QtWidgets.QDockWidget):
             self._layer_refresh_timer.start()
 
     def _on_scheduled_reload(self) -> None:
-        if not self._cleaned_up:
+        if not self._cleaned_up and not is_qt_deleted(self):
             self.reload_rules()
 
     def _on_scheduled_layer_refresh(self) -> None:
-        if not self._cleaned_up:
+        if not self._cleaned_up and not is_qt_deleted(self):
             self.refresh_layer_list(select_active=False)
 
     def _on_iface_current_layer_changed(self, layer) -> None:
+        if self._cleaned_up or is_qt_deleted(self):
+            return
         if self.btn_follow_active.isChecked():
             self.set_layer(layer if is_layer_alive(layer) else None)
 
@@ -487,7 +515,7 @@ class RuleEditorDockWidget(QtWidgets.QDockWidget):
             self.set_layer(active if is_layer_alive(active) else None)
 
     def _on_canvas_scale_changed(self, _scale: float) -> None:
-        if is_layer_alive(self._current_layer) and not self._cleaned_up:
+        if not self._cleaned_up and not is_qt_deleted(self) and is_layer_alive(self._current_layer):
             self._reload_timer.start()
 
     @staticmethod
@@ -527,6 +555,9 @@ class RuleEditorDockWidget(QtWidgets.QDockWidget):
 
     def refresh_layer_list(self, select_active: bool = False) -> None:
         """Populate the layer dropdown with all supported project layers."""
+        if self._cleaned_up or is_qt_deleted(self):
+            return
+        self._initial_loaded = True
         prev_id = (
             self._current_layer.id()
             if is_layer_alive(self._current_layer)
@@ -565,6 +596,9 @@ class RuleEditorDockWidget(QtWidgets.QDockWidget):
 
     def set_layer(self, layer) -> None:
         """Switch the panel to inspect and edit *layer*."""
+        if self._cleaned_up or is_qt_deleted(self):
+            return
+        self._initial_loaded = True
         self._close_sub_panels()
         if not is_layer_alive(layer) or not adapters_for_layer(layer):
             layer = None
@@ -596,7 +630,7 @@ class RuleEditorDockWidget(QtWidgets.QDockWidget):
         while self.mode_tabs.count() > 0:
             self.mode_tabs.removeTab(0)
         target_idx = 0
-        for i, adp in enumerate(self._adapters):
+        for adp in self._adapters:
             idx = self.mode_tabs.addTab(
                 self._mode_icon(adp.mode_id), self._mode_tab_label(adp)
             )
@@ -1436,18 +1470,26 @@ class RuleEditorDockWidget(QtWidgets.QDockWidget):
             self._deactivate_inspect_tool()
 
     def _deactivate_inspect_tool(self) -> None:
-        if self._iface is not None and self._iface.mapCanvas() is not None:
-            canvas = self._iface.mapCanvas()
-            if self._inspect_tool is not None and canvas.mapTool() is self._inspect_tool:
-                if self._prev_map_tool is not None:
-                    canvas.setMapTool(self._prev_map_tool)
-                else:
-                    canvas.unsetMapTool(self._inspect_tool)
+        if not is_qt_deleted(self._iface):
+            try:
+                canvas = self._iface.mapCanvas()
+            except Exception:
+                canvas = None
+            if not is_qt_deleted(canvas) and not is_qt_deleted(self._inspect_tool):
+                try:
+                    if canvas.mapTool() is self._inspect_tool:
+                        if not is_qt_deleted(self._prev_map_tool):
+                            canvas.setMapTool(self._prev_map_tool)
+                        else:
+                            canvas.unsetMapTool(self._inspect_tool)
+                except RuntimeError:
+                    pass
         self._prev_map_tool = None
-        if self.btn_inspect.isChecked():
-            self.btn_inspect.blockSignals(True)
-            self.btn_inspect.setChecked(False)
-            self.btn_inspect.blockSignals(False)
+        if hasattr(self, "btn_inspect") and not is_qt_deleted(self.btn_inspect):
+            if self.btn_inspect.isChecked():
+                self.btn_inspect.blockSignals(True)
+                self.btn_inspect.setChecked(False)
+                self.btn_inspect.blockSignals(False)
 
     def _on_inspect_tool_deactivated(self) -> None:
         self._prev_map_tool = None
@@ -1493,6 +1535,8 @@ class RuleEditorDockWidget(QtWidgets.QDockWidget):
 
     # ------------------------------------------------- Native Symbol/Label Stack
     def eventFilter(self, obj, event) -> bool:
+        if self._cleaned_up or is_qt_deleted(self):
+            return False
         if (
             obj is self.tree.viewport()
             and event.type() == QtCore.QEvent.Type.MouseButtonRelease
@@ -1519,9 +1563,13 @@ class RuleEditorDockWidget(QtWidgets.QDockWidget):
                     uid = item.data(0, ROLE_UID)
                     if uid is not None:
                         QtCore.QTimer.singleShot(
-                            0, lambda u=uid: self.open_rule_editor(u)
+                            0, lambda u=uid: self._open_rule_editor_safe(u)
                         )
         return super().eventFilter(obj, event)
+
+    def _open_rule_editor_safe(self, uid: str) -> None:
+        if not self._cleaned_up and not is_qt_deleted(self):
+            self.open_rule_editor(uid)
 
     def _on_item_double_clicked(
         self, item: QtWidgets.QTreeWidgetItem, _column: int
@@ -1597,7 +1645,7 @@ class RuleEditorDockWidget(QtWidgets.QDockWidget):
 
     def _on_symbol_editor_changed(self) -> None:
         state = self._active_editor_state
-        if not state or self._cleaned_up:
+        if not state or self._cleaned_up or is_qt_deleted(self):
             return
         widget = state["widget"]
         sym = widget.symbol() or state["symbol"]
@@ -1614,7 +1662,7 @@ class RuleEditorDockWidget(QtWidgets.QDockWidget):
 
     def _on_label_editor_changed(self) -> None:
         state = self._active_editor_state
-        if not state or self._cleaned_up:
+        if not state or self._cleaned_up or is_qt_deleted(self):
             return
         widget = state["widget"]
         fmt = widget.format()
@@ -1632,18 +1680,22 @@ class RuleEditorDockWidget(QtWidgets.QDockWidget):
         if not state or panel is not state["widget"]:
             return
         self._active_editor_state = None
-        if state["modified"]:
-            self._history.push(
-                state["layer"].id(), state["adapter"].mode_id, state["snapshot"]
-            )
-        if not self._cleaned_up:
+        if not self._cleaned_up and not is_qt_deleted(self):
+            if state["modified"] and is_layer_alive(state["layer"]):
+                self._history.push(
+                    state["layer"].id(), state["adapter"].mode_id, state["snapshot"]
+                )
             self.reload_rules(preserve_selection={state["uid"]})
 
     def _close_sub_panels(self) -> None:
-        if not hasattr(self, "panel_stack"):
+        if not hasattr(self, "panel_stack") or is_qt_deleted(self.panel_stack):
+            self._active_editor_state = None
             return
-        if self.panel_stack.currentPanel() is not self.main_panel:
-            self.panel_stack.acceptAllPanels()
+        try:
+            if self.panel_stack.currentPanel() is not self.main_panel:
+                self.panel_stack.acceptAllPanels()
+        except RuntimeError:
+            pass
         self._active_editor_state = None
 
     # ------------------------------------------------------------ Context Menu

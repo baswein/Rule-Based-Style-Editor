@@ -8,6 +8,7 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Set,
 
 from qgis.PyQt import QtCore, QtGui
 from qgis.core import (
+    NULL,
     QgsExpression,
     QgsExpressionContext,
     QgsExpressionContextUtils,
@@ -287,7 +288,7 @@ def _evaluate_filter(filter_expr: str, inspected: InspectedFeature, layer) -> bo
         ctx.appendScopes(QgsExpressionContextUtils.globalProjectLayerScopes(layer))
     ctx.setFeature(feat)
     result = expr.evaluate(ctx)
-    if expr.hasEvalError():
+    if expr.hasEvalError() or result is None or result == NULL:
         return False
     return bool(result)
 
@@ -764,28 +765,6 @@ class _BaseVectorTileAdapter(BaseRuleAdapter):
 
         return self._mutate_styles(layer, uids, _mut, iface=iface)
 
-    def get_rule_text_format(self, layer, uid: str):
-        container = self._get_container(layer)
-        if container is None:
-            return None
-        styles = list(container.styles())
-        indices = self._parse_indices([uid], len(styles))
-        if not indices:
-            return None
-        return styles[indices[0]].labelSettings().format()
-
-    def set_rule_text_format(self, layer, uid: str, text_format, iface=None) -> bool:
-        if text_format is None:
-            return False
-
-        def _mut(_idx, style):
-            settings = style.labelSettings()
-            settings.setFormat(text_format)
-            style.setLabelSettings(settings)
-            return True
-
-        return self._mutate_styles(layer, [uid], _mut, iface=iface)
-
     def isolate(self, layer, uids: Iterable[str], iface=None) -> bool:
         container = self._get_container(layer)
         if container is None:
@@ -858,28 +837,6 @@ class _BaseVectorTileAdapter(BaseRuleAdapter):
 
         return self._mutate_styles(layer, uids, _mut, iface=iface)
 
-    def get_rule_text_format(self, layer, uid: str):
-        container = self._get_container(layer)
-        if container is None:
-            return None
-        styles = list(container.styles())
-        indices = self._parse_indices([uid], len(styles))
-        if not indices:
-            return None
-        return styles[indices[0]].labelSettings().format()
-
-    def set_rule_text_format(self, layer, uid: str, text_format, iface=None) -> bool:
-        if text_format is None:
-            return False
-
-        def _mut(_idx, style):
-            settings = style.labelSettings()
-            settings.setFormat(text_format)
-            style.setLabelSettings(settings)
-            return True
-
-        return self._mutate_styles(layer, [uid], _mut, iface=iface)
-
     def bulk_set_opacity(self, layer, uids: Iterable[str], opacity: float, iface=None) -> bool:
         clamped = max(0.0, min(1.0, float(opacity)))
         return self._mutate_styles(
@@ -932,28 +889,6 @@ class _BaseVectorTileAdapter(BaseRuleAdapter):
             return changed
 
         return self._mutate_styles(layer, uids, _mut, iface=iface)
-
-    def get_rule_text_format(self, layer, uid: str):
-        container = self._get_container(layer)
-        if container is None:
-            return None
-        styles = list(container.styles())
-        indices = self._parse_indices([uid], len(styles))
-        if not indices:
-            return None
-        return styles[indices[0]].labelSettings().format()
-
-    def set_rule_text_format(self, layer, uid: str, text_format, iface=None) -> bool:
-        if text_format is None:
-            return False
-
-        def _mut(_idx, style):
-            settings = style.labelSettings()
-            settings.setFormat(text_format)
-            style.setLabelSettings(settings)
-            return True
-
-        return self._mutate_styles(layer, [uid], _mut, iface=iface)
 
     def match_inspected(
         self,
@@ -1027,28 +962,6 @@ class _BaseVectorTileAdapter(BaseRuleAdapter):
 
         return self._mutate_styles(layer, uids, _mut, iface=iface)
 
-    def get_rule_text_format(self, layer, uid: str):
-        container = self._get_container(layer)
-        if container is None:
-            return None
-        styles = list(container.styles())
-        indices = self._parse_indices([uid], len(styles))
-        if not indices:
-            return None
-        return styles[indices[0]].labelSettings().format()
-
-    def set_rule_text_format(self, layer, uid: str, text_format, iface=None) -> bool:
-        if text_format is None:
-            return False
-
-        def _mut(_idx, style):
-            settings = style.labelSettings()
-            settings.setFormat(text_format)
-            style.setLabelSettings(settings)
-            return True
-
-        return self._mutate_styles(layer, [uid], _mut, iface=iface)
-
     def bulk_rename(
         self,
         layer,
@@ -1069,28 +982,6 @@ class _BaseVectorTileAdapter(BaseRuleAdapter):
 
         return self._mutate_styles(layer, uids, _mut, iface=iface)
 
-    def get_rule_text_format(self, layer, uid: str):
-        container = self._get_container(layer)
-        if container is None:
-            return None
-        styles = list(container.styles())
-        indices = self._parse_indices([uid], len(styles))
-        if not indices:
-            return None
-        return styles[indices[0]].labelSettings().format()
-
-    def set_rule_text_format(self, layer, uid: str, text_format, iface=None) -> bool:
-        if text_format is None:
-            return False
-
-        def _mut(_idx, style):
-            settings = style.labelSettings()
-            settings.setFormat(text_format)
-            style.setLabelSettings(settings)
-            return True
-
-        return self._mutate_styles(layer, [uid], _mut, iface=iface)
-
     def bulk_set_sublayer(self, layer, uids: Iterable[str], sublayer_name: str, iface=None) -> bool:
         def _mut(_idx, style):
             if (style.layerName() or "") == sublayer_name:
@@ -1099,28 +990,6 @@ class _BaseVectorTileAdapter(BaseRuleAdapter):
             return True
 
         return self._mutate_styles(layer, uids, _mut, iface=iface)
-
-    def get_rule_text_format(self, layer, uid: str):
-        container = self._get_container(layer)
-        if container is None:
-            return None
-        styles = list(container.styles())
-        indices = self._parse_indices([uid], len(styles))
-        if not indices:
-            return None
-        return styles[indices[0]].labelSettings().format()
-
-    def set_rule_text_format(self, layer, uid: str, text_format, iface=None) -> bool:
-        if text_format is None:
-            return False
-
-        def _mut(_idx, style):
-            settings = style.labelSettings()
-            settings.setFormat(text_format)
-            style.setLabelSettings(settings)
-            return True
-
-        return self._mutate_styles(layer, [uid], _mut, iface=iface)
 
     def bulk_duplicate(self, layer, uids: Iterable[str], iface=None) -> List[str]:
         container = self._get_container(layer)

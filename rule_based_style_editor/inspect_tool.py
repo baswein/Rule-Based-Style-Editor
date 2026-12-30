@@ -5,10 +5,10 @@ from __future__ import annotations
 from typing import Dict, List
 
 from qgis.PyQt import QtCore
-from qgis.core import QgsWkbTypes
 from qgis.gui import QgsMapToolIdentify
 
 from .adapters import InspectedFeature, normalize_geometry_type
+from .qt_compat import event_pos, is_layer_alive, is_unknown_geometry_type
 
 
 def _result_to_inspected_feature(result) -> InspectedFeature:
@@ -25,7 +25,7 @@ def _result_to_inspected_feature(result) -> InspectedFeature:
                 attrs.setdefault(field.name(), feat.attribute(idx))
         if feat.hasGeometry():
             geom_type = normalize_geometry_type(feat.geometry().type())
-            if geom_type == int(QgsWkbTypes.UnknownGeometry):
+            if is_unknown_geometry_type(geom_type):
                 geom_type = -1
 
     derived = getattr(result, "mDerivedAttributes", None) or {}
@@ -80,9 +80,10 @@ class RuleInspectMapTool(QgsMapToolIdentify):
         self.toolDeactivated.emit()
 
     def canvasReleaseEvent(self, event) -> None:
-        if self._target_layer is None or self.canvas() is None:
+        canvas = self.canvas()
+        if canvas is None or not is_layer_alive(self._target_layer):
             return
-        pt = event.pos()
+        pt = event_pos(event)
         results = self.identify(
             pt.x(),
             pt.y(),

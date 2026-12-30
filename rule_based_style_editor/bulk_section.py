@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Iterable, List, Optional
+from typing import Iterable
 
 from qgis.PyQt import QtCore, QtGui, QtWidgets
 from qgis.gui import (
