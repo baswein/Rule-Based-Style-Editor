@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Dict, List
-
-from qgis.PyQt import QtCore
 from qgis.gui import QgsMapToolIdentify
+from qgis.PyQt import QtCore
 
 from .adapters import InspectedFeature, normalize_geometry_type
 from .qt_compat import event_pos, is_layer_alive, is_unknown_geometry_type
@@ -13,7 +11,7 @@ from .qt_compat import event_pos, is_layer_alive, is_unknown_geometry_type
 
 def _result_to_inspected_feature(result) -> InspectedFeature:
     """Convert a QgsMapToolIdentify.IdentifyResult to an InspectedFeature."""
-    attrs: Dict[str, object] = {}
+    attrs: dict[str, object] = {}
     if getattr(result, "mAttributes", None):
         attrs.update(result.mAttributes)
 
@@ -29,12 +27,7 @@ def _result_to_inspected_feature(result) -> InspectedFeature:
                 geom_type = -1
 
     derived = getattr(result, "mDerivedAttributes", None) or {}
-    sublayer = (
-        getattr(result, "mLabel", "")
-        or derived.get("Layer")
-        or derived.get("layer")
-        or ""
-    )
+    sublayer = getattr(result, "mLabel", "") or derived.get("Layer") or derived.get("layer") or ""
     return InspectedFeature(
         sublayer=str(sublayer),
         geometry_type=geom_type,
@@ -43,7 +36,7 @@ def _result_to_inspected_feature(result) -> InspectedFeature:
     )
 
 
-def summarize_inspected(features: List[InspectedFeature]) -> str:
+def summarize_inspected(features: list[InspectedFeature]) -> str:
     """Create a concise status summary string for inspected features."""
     if not features:
         return "No features found at clicked point"
@@ -52,9 +45,7 @@ def summarize_inspected(features: List[InspectedFeature]) -> str:
         if f.sublayer and f.sublayer not in sublayers:
             sublayers.append(f.sublayer)
     first = features[0]
-    sample_attrs = ", ".join(
-        f"{k}={v}" for k, v in list(first.attributes.items())[:3]
-    )
+    sample_attrs = ", ".join(f"{k}={v}" for k, v in list(first.attributes.items())[:3])
     head = ", ".join(sublayers[:2]) if sublayers else f"{len(features)} feature(s)"
     if len(sublayers) > 2:
         head += f" (+{len(sublayers) - 2})"

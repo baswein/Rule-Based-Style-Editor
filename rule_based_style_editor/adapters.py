@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple
+from typing import Any, Callable
 
-from qgis.PyQt import QtCore, QtGui
 from qgis.core import (
     NULL,
     QgsExpression,
@@ -29,6 +29,7 @@ from qgis.core import (
     QgsVectorTileBasicRenderer,
     QgsVectorTileUtils,
 )
+from qgis.PyQt import QtCore, QtGui
 
 from .qt_compat import (
     geometry_type_label,
@@ -61,7 +62,7 @@ class RuleRecord:
     """Normalized rule/style entry displayed in the editor panel."""
 
     uid: str
-    parent_uid: Optional[str]
+    parent_uid: str | None
     index: int
     name: str
     sublayer: str
@@ -76,9 +77,9 @@ class RuleRecord:
     is_else: bool = False
     depth: int = 0
     has_children: bool = False
-    is_active_at_view: Optional[bool] = None
+    is_active_at_view: bool | None = None
     symbol_summary: str = ""
-    preview_icon: Optional[QtGui.QIcon] = None
+    preview_icon: QtGui.QIcon | None = None
     preset_signature: str = ""
 
 
@@ -88,8 +89,8 @@ class InspectedFeature:
 
     sublayer: str = ""
     geometry_type: int = -1
-    feature: Optional[QgsFeature] = None
-    attributes: Dict[str, Any] = field(default_factory=dict)
+    feature: QgsFeature | None = None
+    attributes: dict[str, Any] = field(default_factory=dict)
 
 
 def _apply_hsl_transform(
@@ -99,7 +100,7 @@ def _apply_hsl_transform(
     light_delta: float = 0.0,
 ) -> QtGui.QColor:
     """Adjust *color* in HSL space while preserving its alpha channel."""
-    h, s, l, a = color.getHslF()
+    h, s, light, a = color.getHslF()
     if h >= 0.0 and hue_deg:
         h = (h + (hue_deg / 360.0)) % 1.0
 
@@ -109,21 +110,20 @@ def _apply_hsl_transform(
         s = s + (1.0 - s) * min(1.0, sat_delta)
 
     if light_delta < 0.0:
-        l = l * max(0.0, 1.0 + light_delta)
+        light = light * max(0.0, 1.0 + light_delta)
     elif light_delta > 0.0:
-        l = l + (1.0 - l) * min(1.0, light_delta)
+        light = light + (1.0 - light) * min(1.0, light_delta)
 
     s = max(0.0, min(1.0, s))
-    l = max(0.0, min(1.0, l))
-    out = QtGui.QColor.fromHslF(h if h >= 0.0 else -1.0, s, l, max(0.0, min(1.0, a)))
-    return out
+    light = max(0.0, min(1.0, light))
+    return QtGui.QColor.fromHslF(h if h >= 0.0 else -1.0, s, light, max(0.0, min(1.0, a)))
 
 
 def _color_spec_from_mode(
     mode: str,
-    target_color: Optional[QtGui.QColor] = None,
+    target_color: QtGui.QColor | None = None,
     factor: int = 125,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Build a normalized color transform descriptor for static and expression colors."""
     if mode == "grayscale":
         return {"kind": "hsl", "hue_deg": 0.0, "sat_delta": -1.0, "light_delta": 0.0}
@@ -134,16 +134,16 @@ def _color_spec_from_mode(
     return {"kind": "identity"}
 
 
-def _color_fn_from_spec(spec: Dict[str, Any]) -> Optional[Callable[[QtGui.QColor], QtGui.QColor]]:
+def _color_fn_from_spec(spec: dict[str, Any]) -> Callable[[QtGui.QColor], QtGui.QColor] | None:
     """Return a QColor -> QColor callable matching *spec*, or None for identity."""
     kind = spec.get("kind")
     if kind == "hsl":
         h = float(spec.get("hue_deg", 0.0))
         s = float(spec.get("sat_delta", 0.0))
-        l = float(spec.get("light_delta", 0.0))
-        if h == 0.0 and s == 0.0 and l == 0.0:
+        light = float(spec.get("light_delta", 0.0))
+        if h == 0.0 and s == 0.0 and light == 0.0:
             return None
-        return lambda c: _apply_hsl_transform(c, h, s, l)
+        return lambda c: _apply_hsl_transform(c, h, s, light)
     if kind == "lighten":
         return lambda c: _apply_color_transform(c, "lighten", factor=int(spec.get("factor", 125)))
     if kind == "darken":
@@ -154,7 +154,7 @@ def _color_fn_from_spec(spec: Dict[str, Any]) -> Optional[Callable[[QtGui.QColor
     return None
 
 
-def _wrap_color_expression(orig_expr: str, spec: Dict[str, Any]) -> str:
+def _wrap_color_expression(orig_expr: str, spec: dict[str, Any]) -> str:
     """Wrap a QGIS color expression so HSL/lighten/darken edits apply dynamically."""
     kind = spec.get("kind")
     if kind == "lighten":
@@ -169,7 +169,10 @@ def _wrap_color_expression(orig_expr: str, spec: Dict[str, Any]) -> str:
     light_delta = float(spec.get("light_delta", 0.0))
 
     if hue_int != 0:
-        hue_expr = f"if(color_part(@_c, 'hsl_hue') < 0, 0, (to_int(color_part(@_c, 'hsl_hue')) + {hue_int}) % 360)"
+        hue_expr = (
+            "if(color_part(@_c, 'hsl_hue') < 0, 0, "
+            f"(to_int(color_part(@_c, 'hsl_hue')) + {hue_int}) % 360)"
+        )
     else:
         hue_expr = "if(color_part(@_c, 'hsl_hue') < 0, 0, to_int(color_part(@_c, 'hsl_hue')))"
 
@@ -180,7 +183,8 @@ def _wrap_color_expression(orig_expr: str, spec: Dict[str, Any]) -> str:
         s_amt = min(1.0, sat_delta)
         sat_expr = (
             "if(color_part(@_c, 'hsl_hue') < 0, 0, "
-            f"clamp(0, to_int(round(color_part(@_c, 'hsl_saturation') + (100 - color_part(@_c, 'hsl_saturation')) * {s_amt:.4f})), 100))"
+            "clamp(0, to_int(round(color_part(@_c, 'hsl_saturation') + "
+            f"(100 - color_part(@_c, 'hsl_saturation')) * {s_amt:.4f})), 100))"
         )
     else:
         sat_expr = "to_int(color_part(@_c, 'hsl_saturation'))"
@@ -191,7 +195,8 @@ def _wrap_color_expression(orig_expr: str, spec: Dict[str, Any]) -> str:
     elif light_delta > 0.0:
         l_amt = min(1.0, light_delta)
         light_expr = (
-            f"clamp(0, to_int(round(color_part(@_c, 'lightness') + (100 - color_part(@_c, 'lightness')) * {l_amt:.4f})), 100)"
+            "clamp(0, to_int(round(color_part(@_c, 'lightness') + "
+            f"(100 - color_part(@_c, 'lightness')) * {l_amt:.4f})), 100)"
         )
     else:
         light_expr = "to_int(color_part(@_c, 'lightness'))"
@@ -206,7 +211,7 @@ def _wrap_color_expression(orig_expr: str, spec: Dict[str, Any]) -> str:
 def _transform_property_collection(
     ddp: QgsPropertyCollection,
     keys: Sequence[Any],
-    spec: Dict[str, Any],
+    spec: dict[str, Any],
 ) -> bool:
     """Update active Expression/Field color properties in *ddp* according to *spec*."""
     changed = False
@@ -231,7 +236,7 @@ def _transform_property_collection(
     return changed
 
 
-def _mutate_symbol_colors(symbol: QgsSymbol, spec: Dict[str, Any]) -> bool:
+def _mutate_symbol_colors(symbol: QgsSymbol, spec: dict[str, Any]) -> bool:
     """Apply *spec* to static colors, stroke colors, sub-symbols, and data-defined overrides."""
     color_fn = _color_fn_from_spec(spec)
     if color_fn is None:
@@ -256,7 +261,7 @@ def _mutate_symbol_colors(symbol: QgsSymbol, spec: Dict[str, Any]) -> bool:
     return True
 
 
-def _feature_for_eval(inspected: InspectedFeature) -> Optional[QgsFeature]:
+def _feature_for_eval(inspected: InspectedFeature) -> QgsFeature | None:
     """Return a QgsFeature with fields populated for QgsExpression evaluation."""
     if inspected.feature is not None and inspected.feature.fields().count() > 0:
         return inspected.feature
@@ -293,7 +298,7 @@ def _evaluate_filter(filter_expr: str, inspected: InspectedFeature, layer) -> bo
     return bool(result)
 
 
-def _symbol_summary(symbol: Optional[QgsSymbol]) -> str:
+def _symbol_summary(symbol: QgsSymbol | None) -> str:
     """Return a concise color/opacity summary string for a QgsSymbol."""
     if symbol is None:
         return "No symbol"
@@ -302,7 +307,7 @@ def _symbol_summary(symbol: Optional[QgsSymbol]) -> str:
     return f"{color.name()} · {opacity_pct}%"
 
 
-def _symbol_icon(symbol: Optional[QgsSymbol]) -> Optional[QtGui.QIcon]:
+def _symbol_icon(symbol: QgsSymbol | None) -> QtGui.QIcon | None:
     """Build a small preview QIcon for a QgsSymbol."""
     if symbol is None:
         return None
@@ -312,7 +317,7 @@ def _symbol_icon(symbol: Optional[QgsSymbol]) -> Optional[QtGui.QIcon]:
         return None
 
 
-def _label_icon(settings) -> Optional[QtGui.QIcon]:
+def _label_icon(settings) -> QtGui.QIcon | None:
     """Build a tiny 'Aa' preview icon tinted with the label text color."""
     try:
         fmt = settings.format()
@@ -347,7 +352,7 @@ def _label_summary(settings) -> str:
 def _apply_color_transform(
     color: QtGui.QColor,
     mode: str,
-    target_color: Optional[QtGui.QColor] = None,
+    target_color: QtGui.QColor | None = None,
     factor: int = 125,
 ) -> QtGui.QColor:
     """Transform a QColor while preserving its alpha channel."""
@@ -370,7 +375,7 @@ def _apply_color_transform(
     return QtGui.QColor(color)
 
 
-def _mutate_symbol_width(symbol: QgsSymbol, factor: Optional[float], delta: Optional[float]) -> None:
+def _mutate_symbol_width(symbol: QgsSymbol, factor: float | None, delta: float | None) -> None:
     """Scale or offset stroke width / marker size on a QgsSymbol."""
     if isinstance(symbol, QgsLineSymbol):
         current = symbol.width()
@@ -409,7 +414,9 @@ def _rename_text(
     return f"{prefix}{updated}{suffix}"
 
 
-def _reorder_indices(total: int, selected_indices: Sequence[int], direction: str) -> Tuple[List[int], List[int]]:
+def _reorder_indices(
+    total: int, selected_indices: Sequence[int], direction: str
+) -> tuple[list[int], list[int]]:
     """Compute new order permutation and updated selected indices for move operations."""
     sel_set = set(i for i in selected_indices if 0 <= i < total)
     order = list(range(total))
@@ -437,7 +444,7 @@ def _reorder_indices(total: int, selected_indices: Sequence[int], direction: str
     return order, new_selected
 
 
-def compute_canvas_zoom(layer, map_scale: Optional[float]) -> Optional[int]:
+def compute_canvas_zoom(layer, map_scale: float | None) -> int | None:
     """Estimate current vector tile zoom level from map scale denominator."""
     if layer is None or map_scale is None or map_scale <= 0:
         return None
@@ -490,9 +497,9 @@ class BaseRuleAdapter:
     def load_rules(
         self,
         layer,
-        current_zoom: Optional[int] = None,
-        current_scale: Optional[float] = None,
-    ) -> List[RuleRecord]:
+        current_zoom: int | None = None,
+        current_scale: float | None = None,
+    ) -> list[RuleRecord]:
         raise NotImplementedError
 
     def capture_snapshot(self, layer):
@@ -508,12 +515,12 @@ class BaseRuleAdapter:
         raise NotImplementedError
 
     def invert_visibility(
-        self, layer, scoped_uids: Optional[Iterable[str]] = None, iface=None
+        self, layer, scoped_uids: Iterable[str] | None = None, iface=None
     ) -> bool:
         raise NotImplementedError
 
     def set_all_enabled(
-        self, layer, enabled: bool, scoped_uids: Optional[Iterable[str]] = None, iface=None
+        self, layer, enabled: bool, scoped_uids: Iterable[str] | None = None, iface=None
     ) -> bool:
         raise NotImplementedError
 
@@ -521,8 +528,8 @@ class BaseRuleAdapter:
         self,
         layer,
         uids: Iterable[str],
-        min_zoom: Optional[int],
-        max_zoom: Optional[int],
+        min_zoom: int | None,
+        max_zoom: int | None,
         offset: int = 0,
         iface=None,
     ) -> bool:
@@ -532,8 +539,8 @@ class BaseRuleAdapter:
         self,
         layer,
         uids: Iterable[str],
-        min_scale: Optional[float],
-        max_scale: Optional[float],
+        min_scale: float | None,
+        max_scale: float | None,
         iface=None,
     ) -> bool:
         return False
@@ -546,7 +553,7 @@ class BaseRuleAdapter:
         layer,
         uids: Iterable[str],
         mode: str,
-        target_color: Optional[QtGui.QColor] = None,
+        target_color: QtGui.QColor | None = None,
         factor: int = 125,
         iface=None,
     ) -> bool:
@@ -559,7 +566,7 @@ class BaseRuleAdapter:
         hue_deg: float = 0.0,
         sat_delta: float = 0.0,
         light_delta: float = 0.0,
-        opacity: Optional[float] = None,
+        opacity: float | None = None,
         iface=None,
     ) -> bool:
         raise NotImplementedError
@@ -568,17 +575,17 @@ class BaseRuleAdapter:
         self,
         layer,
         inspected_features: Sequence[InspectedFeature],
-        current_zoom: Optional[int] = None,
-        current_scale: Optional[float] = None,
-    ) -> Set[str]:
+        current_zoom: int | None = None,
+        current_scale: float | None = None,
+    ) -> set[str]:
         return set()
 
     def bulk_scale_width(
         self,
         layer,
         uids: Iterable[str],
-        factor: Optional[float] = None,
-        delta: Optional[float] = None,
+        factor: float | None = None,
+        delta: float | None = None,
         iface=None,
     ) -> bool:
         return False
@@ -609,18 +616,16 @@ class BaseRuleAdapter:
     def bulk_set_sublayer(self, layer, uids: Iterable[str], sublayer_name: str, iface=None) -> bool:
         return False
 
-    def bulk_duplicate(self, layer, uids: Iterable[str], iface=None) -> List[str]:
+    def bulk_duplicate(self, layer, uids: Iterable[str], iface=None) -> list[str]:
         raise NotImplementedError
 
     def bulk_delete(self, layer, uids: Iterable[str], iface=None) -> bool:
         raise NotImplementedError
 
-    def move_rules(
-        self, layer, uids: Iterable[str], direction: str, iface=None
-    ) -> List[str]:
+    def move_rules(self, layer, uids: Iterable[str], direction: str, iface=None) -> list[str]:
         raise NotImplementedError
 
-    def get_rule_symbol(self, layer, uid: str) -> Optional[QgsSymbol]:
+    def get_rule_symbol(self, layer, uid: str) -> QgsSymbol | None:
         return None
 
     def set_rule_symbol(self, layer, uid: str, symbol: QgsSymbol, iface=None) -> bool:
@@ -649,18 +654,16 @@ class _BaseVectorTileAdapter(BaseRuleAdapter):
     def _clone_style(self, style):
         raise NotImplementedError
 
-    def _style_summary_and_icon(self, style) -> Tuple[str, Optional[QtGui.QIcon]]:
+    def _style_summary_and_icon(self, style) -> tuple[str, QtGui.QIcon | None]:
         raise NotImplementedError
 
     def _mutate_style_opacity(self, style, opacity: float) -> bool:
         raise NotImplementedError
 
-    def _mutate_style_color(self, style, spec: Dict[str, Any]) -> bool:
+    def _mutate_style_color(self, style, spec: dict[str, Any]) -> bool:
         raise NotImplementedError
 
-    def _mutate_style_width(
-        self, style, factor: Optional[float], delta: Optional[float]
-    ) -> bool:
+    def _mutate_style_width(self, style, factor: float | None, delta: float | None) -> bool:
         return False
 
     @staticmethod
@@ -668,7 +671,7 @@ class _BaseVectorTileAdapter(BaseRuleAdapter):
         geom = normalize_geometry_type(style.geometryType())
         return f"vt|{style.layerName()}|{geom}|{style.styleName()}|{style.filterExpression()}"
 
-    def _parse_indices(self, uids: Iterable[str], total: int) -> List[int]:
+    def _parse_indices(self, uids: Iterable[str], total: int) -> list[int]:
         indices = []
         for u in uids:
             try:
@@ -682,7 +685,7 @@ class _BaseVectorTileAdapter(BaseRuleAdapter):
     def _mutate_styles(
         self,
         layer,
-        uids: Optional[Iterable[str]],
+        uids: Iterable[str] | None,
         mutator: Callable[[int, object], bool],
         iface=None,
     ) -> bool:
@@ -692,9 +695,7 @@ class _BaseVectorTileAdapter(BaseRuleAdapter):
         cloned = container.clone()
         styles = list(cloned.styles())
         total = len(styles)
-        target_indices = (
-            range(total) if uids is None else self._parse_indices(uids, total)
-        )
+        target_indices = range(total) if uids is None else self._parse_indices(uids, total)
         changed = False
         for idx in target_indices:
             if mutator(idx, styles[idx]):
@@ -708,13 +709,13 @@ class _BaseVectorTileAdapter(BaseRuleAdapter):
     def load_rules(
         self,
         layer,
-        current_zoom: Optional[int] = None,
-        current_scale: Optional[float] = None,
-    ) -> List[RuleRecord]:
+        current_zoom: int | None = None,
+        current_scale: float | None = None,
+    ) -> list[RuleRecord]:
         container = self._get_container(layer)
         if container is None:
             return []
-        records: List[RuleRecord] = []
+        records: list[RuleRecord] = []
         for idx, style in enumerate(container.styles()):
             geom_code = normalize_geometry_type(style.geometryType())
             summary, icon = self._style_summary_and_icon(style)
@@ -782,7 +783,7 @@ class _BaseVectorTileAdapter(BaseRuleAdapter):
         return self._mutate_styles(layer, None, _mut, iface=iface)
 
     def invert_visibility(
-        self, layer, scoped_uids: Optional[Iterable[str]] = None, iface=None
+        self, layer, scoped_uids: Iterable[str] | None = None, iface=None
     ) -> bool:
         def _mut(_idx, style):
             style.setEnabled(not bool(style.isEnabled()))
@@ -791,7 +792,7 @@ class _BaseVectorTileAdapter(BaseRuleAdapter):
         return self._mutate_styles(layer, scoped_uids, _mut, iface=iface)
 
     def set_all_enabled(
-        self, layer, enabled: bool, scoped_uids: Optional[Iterable[str]] = None, iface=None
+        self, layer, enabled: bool, scoped_uids: Iterable[str] | None = None, iface=None
     ) -> bool:
         def _mut(_idx, style):
             if bool(style.isEnabled()) == bool(enabled):
@@ -805,8 +806,8 @@ class _BaseVectorTileAdapter(BaseRuleAdapter):
         self,
         layer,
         uids: Iterable[str],
-        min_zoom: Optional[int],
-        max_zoom: Optional[int],
+        min_zoom: int | None,
+        max_zoom: int | None,
         offset: int = 0,
         iface=None,
     ) -> bool:
@@ -848,7 +849,7 @@ class _BaseVectorTileAdapter(BaseRuleAdapter):
         layer,
         uids: Iterable[str],
         mode: str,
-        target_color: Optional[QtGui.QColor] = None,
+        target_color: QtGui.QColor | None = None,
         factor: int = 125,
         iface=None,
     ) -> bool:
@@ -867,12 +868,10 @@ class _BaseVectorTileAdapter(BaseRuleAdapter):
         hue_deg: float = 0.0,
         sat_delta: float = 0.0,
         light_delta: float = 0.0,
-        opacity: Optional[float] = None,
+        opacity: float | None = None,
         iface=None,
     ) -> bool:
-        clamped_op = (
-            max(0.0, min(1.0, float(opacity))) if opacity is not None else None
-        )
+        clamped_op = max(0.0, min(1.0, float(opacity))) if opacity is not None else None
         spec = {
             "kind": "hsl",
             "hue_deg": float(hue_deg),
@@ -894,13 +893,13 @@ class _BaseVectorTileAdapter(BaseRuleAdapter):
         self,
         layer,
         inspected_features: Sequence[InspectedFeature],
-        current_zoom: Optional[int] = None,
-        current_scale: Optional[float] = None,
-    ) -> Set[str]:
+        current_zoom: int | None = None,
+        current_scale: float | None = None,
+    ) -> set[str]:
         container = self._get_container(layer)
         if container is None or not inspected_features:
             return set()
-        matched: Set[str] = set()
+        matched: set[str] = set()
         known_geoms = {0, 1, 2}
         for idx, style in enumerate(container.styles()):
             st_layer = style.layerName() or ""
@@ -929,8 +928,8 @@ class _BaseVectorTileAdapter(BaseRuleAdapter):
         self,
         layer,
         uids: Iterable[str],
-        factor: Optional[float] = None,
-        delta: Optional[float] = None,
+        factor: float | None = None,
+        delta: float | None = None,
         iface=None,
     ) -> bool:
         return self._mutate_styles(
@@ -991,7 +990,7 @@ class _BaseVectorTileAdapter(BaseRuleAdapter):
 
         return self._mutate_styles(layer, uids, _mut, iface=iface)
 
-    def bulk_duplicate(self, layer, uids: Iterable[str], iface=None) -> List[str]:
+    def bulk_duplicate(self, layer, uids: Iterable[str], iface=None) -> list[str]:
         container = self._get_container(layer)
         if container is None:
             return []
@@ -1001,7 +1000,7 @@ class _BaseVectorTileAdapter(BaseRuleAdapter):
         if not sel:
             return []
         new_styles = []
-        new_uids: List[str] = []
+        new_uids: list[str] = []
         for idx, st in enumerate(styles):
             new_styles.append(st)
             if idx in sel:
@@ -1030,9 +1029,7 @@ class _BaseVectorTileAdapter(BaseRuleAdapter):
         refresh_layer_ui(layer, iface)
         return True
 
-    def move_rules(
-        self, layer, uids: Iterable[str], direction: str, iface=None
-    ) -> List[str]:
+    def move_rules(self, layer, uids: Iterable[str], direction: str, iface=None) -> list[str]:
         container = self._get_container(layer)
         if container is None:
             return []
@@ -1077,7 +1074,7 @@ class VectorTileSymbologyAdapter(_BaseVectorTileAdapter):
             copy.setSymbol(style.symbol().clone())
         return copy
 
-    def _style_summary_and_icon(self, style) -> Tuple[str, Optional[QtGui.QIcon]]:
+    def _style_summary_and_icon(self, style) -> tuple[str, QtGui.QIcon | None]:
         sym = style.symbol()
         return _symbol_summary(sym), _symbol_icon(sym)
 
@@ -1090,7 +1087,7 @@ class VectorTileSymbologyAdapter(_BaseVectorTileAdapter):
         style.setSymbol(cloned_sym)
         return True
 
-    def _mutate_style_color(self, style, spec: Dict[str, Any]) -> bool:
+    def _mutate_style_color(self, style, spec: dict[str, Any]) -> bool:
         sym = style.symbol()
         if sym is None:
             return False
@@ -1100,9 +1097,7 @@ class VectorTileSymbologyAdapter(_BaseVectorTileAdapter):
         style.setSymbol(cloned_sym)
         return True
 
-    def _mutate_style_width(
-        self, style, factor: Optional[float], delta: Optional[float]
-    ) -> bool:
+    def _mutate_style_width(self, style, factor: float | None, delta: float | None) -> bool:
         sym = style.symbol()
         if sym is None:
             return False
@@ -1111,7 +1106,7 @@ class VectorTileSymbologyAdapter(_BaseVectorTileAdapter):
         style.setSymbol(cloned_sym)
         return True
 
-    def get_rule_symbol(self, layer, uid: str) -> Optional[QgsSymbol]:
+    def get_rule_symbol(self, layer, uid: str) -> QgsSymbol | None:
         container = self._get_container(layer)
         if container is None:
             return None
@@ -1159,7 +1154,7 @@ class VectorTileLabelingAdapter(_BaseVectorTileAdapter):
 
         return QgsVectorTileBasicLabelingStyle(style)
 
-    def _style_summary_and_icon(self, style) -> Tuple[str, Optional[QtGui.QIcon]]:
+    def _style_summary_and_icon(self, style) -> tuple[str, QtGui.QIcon | None]:
         settings = style.labelSettings()
         return _label_summary(settings), _label_icon(settings)
 
@@ -1171,7 +1166,7 @@ class VectorTileLabelingAdapter(_BaseVectorTileAdapter):
         style.setLabelSettings(settings)
         return True
 
-    def _mutate_style_color(self, style, spec: Dict[str, Any]) -> bool:
+    def _mutate_style_color(self, style, spec: dict[str, Any]) -> bool:
         color_fn = _color_fn_from_spec(spec)
         if color_fn is None:
             return False
@@ -1196,9 +1191,7 @@ class VectorTileLabelingAdapter(_BaseVectorTileAdapter):
         style.setLabelSettings(settings)
         return True
 
-    def bulk_set_label_buffer(
-        self, layer, uids: Iterable[str], enabled: bool, iface=None
-    ) -> bool:
+    def bulk_set_label_buffer(self, layer, uids: Iterable[str], enabled: bool, iface=None) -> bool:
         """Toggle text buffer on selected vector tile labeling rules."""
 
         def _mut(_idx, style):
@@ -1249,9 +1242,7 @@ class RuleBasedVectorAdapter(BaseRuleAdapter):
     supports_width_edit = True
 
     def is_supported(self, layer) -> bool:
-        return is_vector_layer(layer) and isinstance(
-            layer.renderer(), QgsRuleBasedRenderer
-        )
+        return is_vector_layer(layer) and isinstance(layer.renderer(), QgsRuleBasedRenderer)
 
     @staticmethod
     def _ensure_rule_keys(root: QgsRuleBasedRenderer.Rule) -> None:
@@ -1283,15 +1274,15 @@ class RuleBasedVectorAdapter(BaseRuleAdapter):
     def load_rules(
         self,
         layer,
-        current_zoom: Optional[int] = None,
-        current_scale: Optional[float] = None,
-    ) -> List[RuleRecord]:
+        current_zoom: int | None = None,
+        current_scale: float | None = None,
+    ) -> list[RuleRecord]:
         if not self.is_supported(layer):
             return []
         renderer = layer.renderer()
         root = renderer.rootRule()
         self._ensure_rule_keys(root)
-        records: List[RuleRecord] = []
+        records: list[RuleRecord] = []
         for rule, key, parent_uid, idx, depth in self._iter_rules(root):
             sym = rule.symbol()
             geom_code = -1
@@ -1308,9 +1299,7 @@ class RuleBasedVectorAdapter(BaseRuleAdapter):
                     name=self._rule_name(rule),
                     sublayer="",
                     geometry_type=geom_code,
-                    geometry_label=(
-                        geometry_type_label(geom_code) if sym is not None else "Group"
-                    ),
+                    geometry_label=(geometry_type_label(geom_code) if sym is not None else "Group"),
                     filter_expr="ELSE" if rule.isElse() else (rule.filterExpression() or ""),
                     enabled=bool(rule.active()),
                     min_scale=float(rule.minimumScale()),
@@ -1382,7 +1371,7 @@ class RuleBasedVectorAdapter(BaseRuleAdapter):
         def _mut(root):
             # Determine which rules must remain active: target rules + their ancestors.
             keep_active = set()
-            rule_map: Dict[str, QgsRuleBasedRenderer.Rule] = {}
+            rule_map: dict[str, QgsRuleBasedRenderer.Rule] = {}
             for rule, key, *_ in self._iter_rules(root):
                 rule_map[key] = rule
             for key in target:
@@ -1406,7 +1395,7 @@ class RuleBasedVectorAdapter(BaseRuleAdapter):
         return self._mutate_renderer(layer, _mut, iface=iface)
 
     def invert_visibility(
-        self, layer, scoped_uids: Optional[Iterable[str]] = None, iface=None
+        self, layer, scoped_uids: Iterable[str] | None = None, iface=None
     ) -> bool:
         scope = set(scoped_uids) if scoped_uids is not None else None
 
@@ -1421,7 +1410,7 @@ class RuleBasedVectorAdapter(BaseRuleAdapter):
         return self._mutate_renderer(layer, _mut, iface=iface)
 
     def set_all_enabled(
-        self, layer, enabled: bool, scoped_uids: Optional[Iterable[str]] = None, iface=None
+        self, layer, enabled: bool, scoped_uids: Iterable[str] | None = None, iface=None
     ) -> bool:
         scope = set(scoped_uids) if scoped_uids is not None else None
 
@@ -1439,8 +1428,8 @@ class RuleBasedVectorAdapter(BaseRuleAdapter):
         self,
         layer,
         uids: Iterable[str],
-        min_scale: Optional[float],
-        max_scale: Optional[float],
+        min_scale: float | None,
+        max_scale: float | None,
         iface=None,
     ) -> bool:
         target = set(uids)
@@ -1481,14 +1470,12 @@ class RuleBasedVectorAdapter(BaseRuleAdapter):
         self,
         layer,
         uids: Iterable[str],
-        spec: Optional[Dict[str, Any]] = None,
-        opacity: Optional[float] = None,
+        spec: dict[str, Any] | None = None,
+        opacity: float | None = None,
         iface=None,
     ) -> bool:
         target = set(uids)
-        clamped_op = (
-            max(0.0, min(1.0, float(opacity))) if opacity is not None else None
-        )
+        clamped_op = max(0.0, min(1.0, float(opacity))) if opacity is not None else None
 
         def _mut(root):
             changed = False
@@ -1511,7 +1498,7 @@ class RuleBasedVectorAdapter(BaseRuleAdapter):
         layer,
         uids: Iterable[str],
         mode: str,
-        target_color: Optional[QtGui.QColor] = None,
+        target_color: QtGui.QColor | None = None,
         factor: int = 125,
         iface=None,
     ) -> bool:
@@ -1525,7 +1512,7 @@ class RuleBasedVectorAdapter(BaseRuleAdapter):
         hue_deg: float = 0.0,
         sat_delta: float = 0.0,
         light_delta: float = 0.0,
-        opacity: Optional[float] = None,
+        opacity: float | None = None,
         iface=None,
     ) -> bool:
         spec = (
@@ -1540,22 +1527,20 @@ class RuleBasedVectorAdapter(BaseRuleAdapter):
         )
         if spec is None and opacity is None:
             return False
-        return self._apply_symbol_color(
-            layer, uids, spec=spec, opacity=opacity, iface=iface
-        )
+        return self._apply_symbol_color(layer, uids, spec=spec, opacity=opacity, iface=iface)
 
     def match_inspected(
         self,
         layer,
         inspected_features: Sequence[InspectedFeature],
-        current_zoom: Optional[int] = None,
-        current_scale: Optional[float] = None,
-    ) -> Set[str]:
+        current_zoom: int | None = None,
+        current_scale: float | None = None,
+    ) -> set[str]:
         if not self.is_supported(layer) or not inspected_features:
             return set()
         root = layer.renderer().rootRule()
         self._ensure_rule_keys(root)
-        matched: Set[str] = set()
+        matched: set[str] = set()
 
         def _walk_for_feature(parent_rule, feat: InspectedFeature) -> bool:
             any_sibling_matched = False
@@ -1583,8 +1568,8 @@ class RuleBasedVectorAdapter(BaseRuleAdapter):
         self,
         layer,
         uids: Iterable[str],
-        factor: Optional[float] = None,
-        delta: Optional[float] = None,
+        factor: float | None = None,
+        delta: float | None = None,
         iface=None,
     ) -> bool:
         target = set(uids)
@@ -1655,9 +1640,9 @@ class RuleBasedVectorAdapter(BaseRuleAdapter):
 
         return self._mutate_renderer(layer, _mut, iface=iface)
 
-    def bulk_duplicate(self, layer, uids: Iterable[str], iface=None) -> List[str]:
+    def bulk_duplicate(self, layer, uids: Iterable[str], iface=None) -> list[str]:
         target = set(uids)
-        new_keys: List[str] = []
+        new_keys: list[str] = []
 
         def _mut(root):
             changed = False
@@ -1708,9 +1693,7 @@ class RuleBasedVectorAdapter(BaseRuleAdapter):
 
         return self._mutate_renderer(layer, _mut, iface=iface)
 
-    def move_rules(
-        self, layer, uids: Iterable[str], direction: str, iface=None
-    ) -> List[str]:
+    def move_rules(self, layer, uids: Iterable[str], direction: str, iface=None) -> list[str]:
         target = set(uids)
 
         def _mut(root):
@@ -1740,7 +1723,7 @@ class RuleBasedVectorAdapter(BaseRuleAdapter):
         self._mutate_renderer(layer, _mut, iface=iface)
         return list(target)
 
-    def get_rule_symbol(self, layer, uid: str) -> Optional[QgsSymbol]:
+    def get_rule_symbol(self, layer, uid: str) -> QgsSymbol | None:
         if not self.is_supported(layer):
             return None
         root = layer.renderer().rootRule()
@@ -1765,14 +1748,14 @@ class RuleBasedVectorAdapter(BaseRuleAdapter):
         return self._mutate_renderer(layer, _mut, iface=iface)
 
 
-ALL_ADAPTERS: Tuple[BaseRuleAdapter, ...] = (
+ALL_ADAPTERS: tuple[BaseRuleAdapter, ...] = (
     VectorTileSymbologyAdapter(),
     VectorTileLabelingAdapter(),
     RuleBasedVectorAdapter(),
 )
 
 
-def adapters_for_layer(layer) -> List[BaseRuleAdapter]:
+def adapters_for_layer(layer) -> list[BaseRuleAdapter]:
     """Return all adapters that support the given QGIS layer."""
     if layer is None:
         return []

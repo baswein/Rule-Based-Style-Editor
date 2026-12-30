@@ -34,17 +34,13 @@ Install `dist/rule_based_style_editor-0.1.0.zip` via **Plugins → Manage and In
 
 Then restart QGIS and enable **Rule Based Style Editor** under **Plugins → Manage and Install Plugins...**.
 
-## Running Tests
+## Development & Testing
 
-Against **QGIS 4**:
-
-```bash
-/Applications/QGIS.app/Contents/MacOS/python -s -m unittest discover -s tests -v
-```
-
-Against **QGIS 3.44**:
+Run lint checks, package the plugin ZIP, and execute the headless test suites via [Makefile](Makefile):
 
 ```bash
-PYTHONHOME="/Applications/QGIS 3-44.app/Contents/Frameworks" \
-  "/Applications/QGIS 3-44.app/Contents/MacOS/python3.12" -s -m unittest discover -s tests -v
+make lint
+make package
+make test       # QGIS 4 (override QGIS4_PYTHON=/path/to/python if needed)
+make test-qgis3 # QGIS 3.44 (override QGIS3_HOME / QGIS3_PYTHON if needed)
 ```

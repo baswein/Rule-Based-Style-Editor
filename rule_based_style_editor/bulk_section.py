@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Iterable
+from collections.abc import Iterable
 
-from qgis.PyQt import QtCore, QtGui, QtWidgets
 from qgis.gui import (
     QgsCollapsibleGroupBox,
     QgsColorButton,
@@ -14,6 +13,7 @@ from qgis.gui import (
     QgsScaleRangeWidget,
     QgsSpinBox,
 )
+from qgis.PyQt import QtCore, QtGui, QtWidgets
 
 from .adapters import VectorTileLabelingAdapter
 from .qt_compat import Orientation, is_layer_alive, theme_icon
@@ -189,14 +189,14 @@ class BulkEditSection(QtWidgets.QWidget):
 
         presets_row = QtWidgets.QHBoxLayout()
         presets_row.setSpacing(4)
-        for label, h, s, l in (
+        for label, h, s, light in (
             ("Muted", 0, -65, 18),
             ("Dark", 0, -35, -45),
             ("Grayscale", 0, -100, 0),
         ):
             btn = QtWidgets.QPushButton(label)
             btn.clicked.connect(
-                lambda _=False, hv=h, sv=s, lv=l: self.set_hsl_values(hv, sv, lv)
+                lambda _=False, hv=h, sv=s, lv=light: self.set_hsl_values(hv, sv, lv)
             )
             presets_row.addWidget(btn)
         presets_row.addStretch(1)
@@ -287,10 +287,14 @@ class BulkEditSection(QtWidgets.QWidget):
             "mActionArrowDown.svg", "Move selected down", lambda: self._panel.move_selected("down")
         )
         self.btn_move_top = self._struct_btn(
-            "mActionMoveItemsToTop.svg", "Move selected to top", lambda: self._panel.move_selected("top")
+            "mActionMoveItemsToTop.svg",
+            "Move selected to top",
+            lambda: self._panel.move_selected("top"),
         )
         self.btn_move_bottom = self._struct_btn(
-            "mActionMoveItemsToBottom.svg", "Move selected to bottom", lambda: self._panel.move_selected("bottom")
+            "mActionMoveItemsToBottom.svg",
+            "Move selected to bottom",
+            lambda: self._panel.move_selected("bottom"),
         )
         self.btn_delete = self._struct_btn(
             "mActionDeleteSelected.svg", "Delete selected rules", self._panel.delete_selected
@@ -431,9 +435,7 @@ class BulkEditSection(QtWidgets.QWidget):
         min_z = self.spin_min_zoom.value()
         max_z = self.spin_max_zoom.value()
         self._panel._run_mutation(
-            lambda: adp.bulk_set_zoom_range(
-                lyr, uids, min_z, max_z, iface=self._panel._iface
-            )
+            lambda: adp.bulk_set_zoom_range(lyr, uids, min_z, max_z, iface=self._panel._iface)
         )
 
     def _shift_zoom(self) -> None:
@@ -460,9 +462,7 @@ class BulkEditSection(QtWidgets.QWidget):
         min_s = self.scale_range_widget.minimumScale()
         max_s = self.scale_range_widget.maximumScale()
         self._panel._run_mutation(
-            lambda: adp.bulk_set_scale_range(
-                lyr, uids, min_s, max_s, iface=self._panel._iface
-            )
+            lambda: adp.bulk_set_scale_range(lyr, uids, min_s, max_s, iface=self._panel._iface)
         )
 
     def _apply_opacity(self) -> None:
@@ -523,8 +523,8 @@ class BulkEditSection(QtWidgets.QWidget):
         )
 
     def _has_hsl_delta(self) -> bool:
-        h, s, l = self._hsl_values()
-        return h != 0.0 or s != 0.0 or l != 0.0
+        h, s, light = self._hsl_values()
+        return h != 0.0 or s != 0.0 or light != 0.0
 
     def _on_hsl_slider_changed(self, *_args) -> None:
         if self.chk_hsl_preview.isChecked():
@@ -575,13 +575,13 @@ class BulkEditSection(QtWidgets.QWidget):
         if not is_layer_alive(lyr) or adp is None or not uids:
             return
         self._ensure_preview_snapshot()
-        h, s, l = self._hsl_values()
+        h, s, light = self._hsl_values()
         self._panel._populating = True
         try:
             adp.restore_snapshot(lyr, self._preview_snapshot, iface=self._panel._iface)
             if self._has_hsl_delta():
                 adp.bulk_adjust_hsl(
-                    lyr, uids, hue_deg=h, sat_delta=s, light_delta=l, iface=self._panel._iface
+                    lyr, uids, hue_deg=h, sat_delta=s, light_delta=light, iface=self._panel._iface
                 )
         finally:
             self._panel._populating = False
@@ -596,12 +596,12 @@ class BulkEditSection(QtWidgets.QWidget):
             return
         self._ensure_preview_snapshot()
         base_snap = self._preview_snapshot
-        h, s, l = self._hsl_values()
+        h, s, light = self._hsl_values()
         self._panel._populating = True
         try:
             adp.restore_snapshot(lyr, base_snap, iface=self._panel._iface)
             changed = adp.bulk_adjust_hsl(
-                lyr, uids, hue_deg=h, sat_delta=s, light_delta=l, iface=self._panel._iface
+                lyr, uids, hue_deg=h, sat_delta=s, light_delta=light, iface=self._panel._iface
             )
         finally:
             self._panel._populating = False

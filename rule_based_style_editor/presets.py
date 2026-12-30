@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-from typing import Dict, List, Tuple
 
 from .adapters import BaseRuleAdapter, RuleRecord
 
@@ -18,7 +17,7 @@ class PresetManager:
         return f"{PRESET_PROPERTY_PREFIX}{mode_id}"
 
     @classmethod
-    def list_presets(cls, layer, mode_id: str) -> Dict[str, Dict[str, bool]]:
+    def list_presets(cls, layer, mode_id: str) -> dict[str, dict[str, bool]]:
         """Return `{preset_name: {preset_signature: enabled_bool}}` stored on *layer*."""
         if layer is None:
             return {}
@@ -32,9 +31,7 @@ class PresetManager:
             return {}
 
     @classmethod
-    def save_preset(
-        cls, layer, mode_id: str, name: str, records: List[RuleRecord]
-    ) -> None:
+    def save_preset(cls, layer, mode_id: str, name: str, records: list[RuleRecord]) -> None:
         """Save current rule enabled states under *name* on *layer*."""
         if layer is None or not name.strip():
             return
@@ -80,15 +77,15 @@ class PresetManager:
         adapter: BaseRuleAdapter,
         name: str,
         iface=None,
-    ) -> Tuple[int, int]:
+    ) -> tuple[int, int]:
         """Apply a named preset via *adapter*, returning `(enabled_count, disabled_count)`."""
         presets = cls.list_presets(layer, adapter.mode_id)
         mapping = presets.get(name)
         if not mapping:
             return 0, 0
         records = adapter.load_rules(layer)
-        to_enable: List[str] = []
-        to_disable: List[str] = []
+        to_enable: list[str] = []
+        to_disable: list[str] = []
         for rec in records:
             if rec.preset_signature in mapping:
                 want = bool(mapping[rec.preset_signature])
@@ -111,8 +108,8 @@ class UndoHistory:
 
     def __init__(self, max_entries: int = 30) -> None:
         self._max_entries = max_entries
-        self._undo: Dict[Tuple[str, str], List[object]] = {}
-        self._redo: Dict[Tuple[str, str], List[object]] = {}
+        self._undo: dict[tuple[str, str], list[object]] = {}
+        self._redo: dict[tuple[str, str], list[object]] = {}
 
     def push(self, layer_id: str, mode_id: str, snapshot) -> None:
         """Record a pre-mutation snapshot and clear redo history."""

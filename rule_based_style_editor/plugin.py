@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-from typing import Optional
 
 from qgis.PyQt import QtGui
 
@@ -18,16 +17,14 @@ class RuleBasedStyleEditorPlugin:
 
     def __init__(self, iface) -> None:
         self.iface = iface
-        self.action: Optional[QAction] = None
-        self.dock_widget: Optional[RuleEditorDockWidget] = None
+        self.action: QAction | None = None
+        self.dock_widget: RuleEditorDockWidget | None = None
 
     def initGui(self) -> None:
         icon_path = os.path.join(os.path.dirname(__file__), "icons", "plugin_icon.svg")
         icon = QtGui.QIcon(icon_path) if os.path.exists(icon_path) else QtGui.QIcon()
 
-        self.dock_widget = RuleEditorDockWidget(
-            iface=self.iface, parent=self.iface.mainWindow()
-        )
+        self.dock_widget = RuleEditorDockWidget(iface=self.iface, parent=self.iface.mainWindow())
         self.iface.addDockWidget(DockWidgetArea.RightDockWidgetArea, self.dock_widget)
         self.dock_widget.hide()
 

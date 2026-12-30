@@ -1,7 +1,7 @@
 """PyQt5 / PyQt6 and QGIS 3 / QGIS 4 compatibility helpers."""
 
-from qgis.PyQt import QtCore, QtGui, QtWidgets, sip
 from qgis.core import Qgis, QgsApplication, QgsMapLayer, QgsWkbTypes
+from qgis.PyQt import QtCore, QtGui, QtWidgets, sip
 
 
 def is_qt_deleted(obj) -> bool:

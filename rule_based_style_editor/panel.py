@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from typing import Dict, List, Optional, Set
 
-from qgis.PyQt import QtCore, QtGui, QtWidgets
 from qgis.core import QgsProject, QgsStyle
 from qgis.gui import (
     QgsDockWidget,
@@ -16,6 +14,7 @@ from qgis.gui import (
     QgsSymbolWidgetContext,
     QgsTextFormatPanelWidget,
 )
+from qgis.PyQt import QtCore, QtGui, QtWidgets
 
 from .adapters import (
     BaseRuleAdapter,
@@ -83,21 +82,21 @@ class RuleEditorDockWidget(QgsDockWidget):
         self._iface = iface
         self._history = UndoHistory()
         self._current_layer = None
-        self._current_layer_id: Optional[str] = None
+        self._current_layer_id: str | None = None
         self._connected_layer = None
-        self._adapters: List[BaseRuleAdapter] = []
-        self._adapter: Optional[BaseRuleAdapter] = None
-        self._all_records: List[RuleRecord] = []
-        self._visible_records: List[RuleRecord] = []
+        self._adapters: list[BaseRuleAdapter] = []
+        self._adapter: BaseRuleAdapter | None = None
+        self._all_records: list[RuleRecord] = []
+        self._visible_records: list[RuleRecord] = []
         self._populating = False
         self._cleaned_up = False
         self._initial_loaded = False
-        self._group_expand_state: Dict[str, bool] = {}
-        self._pending_checks: List[tuple] = []
-        self._inspected_uids: Optional[Set[str]] = None
-        self._inspect_tool: Optional[RuleInspectMapTool] = None
+        self._group_expand_state: dict[str, bool] = {}
+        self._pending_checks: list[tuple] = []
+        self._inspected_uids: set[str] | None = None
+        self._inspect_tool: RuleInspectMapTool | None = None
         self._prev_map_tool = None
-        self._active_editor_state: Optional[dict] = None
+        self._active_editor_state: dict | None = None
 
         self._check_timer = QtCore.QTimer(self)
         self._check_timer.setSingleShot(True)
@@ -150,12 +149,8 @@ class RuleEditorDockWidget(QgsDockWidget):
             checkable=True,
             checked=True,
         )
-        self.btn_undo = self._make_icon_btn(
-            "mActionUndo.svg", "Undo", "Undo last bulk rule change"
-        )
-        self.btn_redo = self._make_icon_btn(
-            "mActionRedo.svg", "Redo", "Redo rule change"
-        )
+        self.btn_undo = self._make_icon_btn("mActionUndo.svg", "Undo", "Undo last bulk rule change")
+        self.btn_redo = self._make_icon_btn("mActionRedo.svg", "Redo", "Redo rule change")
         self.btn_refresh = self._make_icon_btn(
             "mActionRefresh.svg", "Refresh", "Reload rules from layer"
         )
@@ -358,9 +353,7 @@ class RuleEditorDockWidget(QgsDockWidget):
         slot,
         text_beside_icon: bool = False,
     ) -> QtWidgets.QToolButton:
-        btn = self._make_icon_btn(
-            icon_name, text, tooltip, text_beside_icon=text_beside_icon
-        )
+        btn = self._make_icon_btn(icon_name, text, tooltip, text_beside_icon=text_beside_icon)
         btn.clicked.connect(slot)
         return btn
 
@@ -475,7 +468,7 @@ class RuleEditorDockWidget(QgsDockWidget):
         if not self._populating and not self._cleaned_up and not is_qt_deleted(self):
             self._reload_timer.start()
 
-    def _on_layers_will_be_removed(self, layer_ids: List[str]) -> None:
+    def _on_layers_will_be_removed(self, layer_ids: list[str]) -> None:
         if self._cleaned_up:
             return
         removed = set(layer_ids)
@@ -548,7 +541,7 @@ class RuleEditorDockWidget(QgsDockWidget):
         }
         return labels.get(adp.mode_id, adp.mode_label)
 
-    def current_mode_id(self) -> Optional[str]:
+    def current_mode_id(self) -> str | None:
         idx = self.mode_tabs.currentIndex()
         return self.mode_tabs.tabData(idx) if idx >= 0 else None
 
@@ -637,9 +630,7 @@ class RuleEditorDockWidget(QgsDockWidget):
             self.mode_tabs.removeTab(0)
         target_idx = 0
         for adp in self._adapters:
-            idx = self.mode_tabs.addTab(
-                self._mode_icon(adp.mode_id), self._mode_tab_label(adp)
-            )
+            idx = self.mode_tabs.addTab(self._mode_icon(adp.mode_id), self._mode_tab_label(adp))
             self.mode_tabs.setTabData(idx, adp.mode_id)
             if prev_mode and adp.mode_id == prev_mode:
                 target_idx = idx
@@ -678,7 +669,7 @@ class RuleEditorDockWidget(QgsDockWidget):
             zoom = compute_canvas_zoom(self._current_layer, scale)
         return zoom, scale
 
-    def reload_rules(self, preserve_selection: Optional[Set[str]] = None) -> None:
+    def reload_rules(self, preserve_selection: set[str] | None = None) -> None:
         """Reload all rules from the active layer and adapter, then reapply filters."""
         if preserve_selection is None:
             preserve_selection = set(self.selected_uids())
@@ -699,7 +690,7 @@ class RuleEditorDockWidget(QgsDockWidget):
         self._populate_sublayer_combo(self._all_records)
         self.apply_filters(preserve_selection=preserve_selection)
 
-    def _populate_sublayer_combo(self, records: List[RuleRecord]) -> None:
+    def _populate_sublayer_combo(self, records: list[RuleRecord]) -> None:
         prev = self.combo_sublayer.currentData()
         self.combo_sublayer.blockSignals(True)
         self.combo_sublayer.clear()
@@ -749,14 +740,14 @@ class RuleEditorDockWidget(QgsDockWidget):
             return False
         return True
 
-    def apply_filters(self, *_args, preserve_selection: Optional[Set[str]] = None) -> None:
+    def apply_filters(self, *_args, preserve_selection: set[str] | None = None) -> None:
         """Filter `_all_records` and rebuild the tree widget."""
         if preserve_selection is None:
             preserve_selection = set(self.selected_uids())
 
         if self._adapter and self._adapter.supports_hierarchy:
             by_uid = {r.uid: r for r in self._all_records}
-            keep_uids: Set[str] = set()
+            keep_uids: set[str] = set()
             for rec in self._all_records:
                 if self._matches_filter(rec):
                     keep_uids.add(rec.uid)
@@ -794,9 +785,7 @@ class RuleEditorDockWidget(QgsDockWidget):
             | ItemFlag.ItemIsSelectable
             | ItemFlag.ItemIsEnabled
         )
-        item.setCheckState(
-            0, CheckState.Checked if rec.enabled else CheckState.Unchecked
-        )
+        item.setCheckState(0, CheckState.Checked if rec.enabled else CheckState.Unchecked)
         if rec.preview_icon is not None:
             item.setIcon(0, rec.preview_icon)
         item.setData(0, ROLE_UID, rec.uid)
@@ -817,7 +806,7 @@ class RuleEditorDockWidget(QgsDockWidget):
         if not self._cleaned_up and hasattr(self, "tree") and not is_qt_deleted(self.tree):
             self.tree.verticalScrollBar().setValue(scroll_value)
 
-    def _rebuild_tree(self, preserve_selection: Set[str]) -> None:
+    def _rebuild_tree(self, preserve_selection: set[str]) -> None:
         self._capture_group_expand_state()
         scroll_value = self.tree.verticalScrollBar().value()
         self._populating = True
@@ -827,10 +816,10 @@ class RuleEditorDockWidget(QgsDockWidget):
             grouped = uses_sub and self.chk_group_sublayer.isChecked()
             hierarchical = bool(self._adapter and self._adapter.supports_hierarchy)
 
-            items_to_select: List[QtWidgets.QTreeWidgetItem] = []
+            items_to_select: list[QtWidgets.QTreeWidgetItem] = []
 
             if grouped:
-                groups: Dict[str, List[RuleRecord]] = defaultdict(list)
+                groups: dict[str, list[RuleRecord]] = defaultdict(list)
                 for rec in self._visible_records:
                     groups[rec.sublayer or "(All / Unassigned)"].append(rec)
                 for group_name, recs in groups.items():
@@ -839,9 +828,7 @@ class RuleEditorDockWidget(QgsDockWidget):
                         [group_name, f"{enabled_count}/{len(recs)} enabled", "", "", ""]
                     )
                     group_item.setFlags(
-                        group_item.flags()
-                        | ItemFlag.ItemIsUserCheckable
-                        | ItemFlag.ItemIsEnabled
+                        group_item.flags() | ItemFlag.ItemIsUserCheckable | ItemFlag.ItemIsEnabled
                     )
                     if enabled_count == 0:
                         group_item.setCheckState(0, CheckState.Unchecked)
@@ -862,7 +849,7 @@ class RuleEditorDockWidget(QgsDockWidget):
                             items_to_select.append(child)
                     group_item.setExpanded(self._group_expand_state.get(group_name, True))
             elif hierarchical:
-                item_map: Dict[str, QtWidgets.QTreeWidgetItem] = {}
+                item_map: dict[str, QtWidgets.QTreeWidgetItem] = {}
                 for rec in self._visible_records:
                     item = self._make_rule_item(rec)
                     item_map[rec.uid] = item
@@ -890,10 +877,10 @@ class RuleEditorDockWidget(QgsDockWidget):
         self._update_status_and_buttons()
 
     # ------------------------------------------------------- Selection Helpers
-    def selected_uids(self) -> List[str]:
+    def selected_uids(self) -> list[str]:
         """Return UIDs of all currently selected rule items (expanding group selections)."""
-        uids: List[str] = []
-        seen: Set[str] = set()
+        uids: list[str] = []
+        seen: set[str] = set()
         for item in self.tree.selectedItems():
             if item.data(0, ROLE_IS_GROUP):
                 for u in item.data(0, ROLE_GROUP_UIDS) or []:
@@ -907,7 +894,7 @@ class RuleEditorDockWidget(QgsDockWidget):
                     uids.append(u)
         return uids
 
-    def filtered_uids(self) -> List[str]:
+    def filtered_uids(self) -> list[str]:
         """Return UIDs of all currently filtered (visible in tree) rules."""
         return [r.uid for r in self._visible_records]
 
@@ -921,7 +908,7 @@ class RuleEditorDockWidget(QgsDockWidget):
             else:
                 yield item
 
-    def select_uids(self, target_uids: Set[str]) -> None:
+    def select_uids(self, target_uids: set[str]) -> None:
         """Select rule tree items matching *target_uids*."""
         self.tree.clearSelection()
         for item in self._iter_rule_items():
@@ -937,7 +924,7 @@ class RuleEditorDockWidget(QgsDockWidget):
     def _run_mutation(
         self,
         fn,
-        preserve_selection: Optional[Set[str]] = None,
+        preserve_selection: set[str] | None = None,
     ) -> bool:
         if self._current_layer is None or self._adapter is None:
             return False
@@ -996,7 +983,7 @@ class RuleEditorDockWidget(QgsDockWidget):
                 return
             want = item.checkState(0) == CheckState.Checked
             sel = self.selected_uids()
-            # Layers-panel UX: if the toggled checkbox belongs to a multi-selection, apply to all selected rules.
+            # If the toggled checkbox belongs to a multi-selection, apply to all selected rules.
             targets = sel if (len(sel) > 1 and uid in sel) else [uid]
 
         # Defer mutation & tree rebuild until QTreeWidgetItem::setData finishes unwinding.
@@ -1054,15 +1041,14 @@ class RuleEditorDockWidget(QgsDockWidget):
         uids = self.selected_uids()
         if uids and self._adapter:
             self._run_mutation(
-                lambda: self._adapter.isolate(
-                    self._current_layer, uids, iface=self._iface
-                )
+                lambda: self._adapter.isolate(self._current_layer, uids, iface=self._iface)
             )
 
     def set_all_filtered_enabled(self, enabled: bool) -> None:
         if not self._adapter:
             return
-        scope = self.filtered_uids() if len(self._visible_records) < len(self._all_records) else None
+        is_filtered = len(self._visible_records) < len(self._all_records)
+        scope = self.filtered_uids() if is_filtered else None
         self._run_mutation(
             lambda: self._adapter.set_all_enabled(
                 self._current_layer, enabled, scoped_uids=scope, iface=self._iface
@@ -1072,7 +1058,8 @@ class RuleEditorDockWidget(QgsDockWidget):
     def invert_filtered(self) -> None:
         if not self._adapter:
             return
-        scope = self.filtered_uids() if len(self._visible_records) < len(self._all_records) else None
+        is_filtered = len(self._visible_records) < len(self._all_records)
+        scope = self.filtered_uids() if is_filtered else None
         self._run_mutation(
             lambda: self._adapter.invert_visibility(
                 self._current_layer, scoped_uids=scope, iface=self._iface
@@ -1080,7 +1067,7 @@ class RuleEditorDockWidget(QgsDockWidget):
         )
 
     # ---------------------------------------------------- Bulk Edit Operations
-    def _target_uids_or_filtered(self) -> List[str]:
+    def _target_uids_or_filtered(self) -> list[str]:
         sel = self.selected_uids()
         return sel if sel else self.filtered_uids()
 
@@ -1256,13 +1243,11 @@ class RuleEditorDockWidget(QgsDockWidget):
         uids = self.selected_uids()
         if not uids or not self._adapter or self._current_layer is None:
             return
-        new_uids: List[str] = []
+        new_uids: list[str] = []
 
         def _dup():
             nonlocal new_uids
-            new_uids = self._adapter.bulk_duplicate(
-                self._current_layer, uids, iface=self._iface
-            )
+            new_uids = self._adapter.bulk_duplicate(self._current_layer, uids, iface=self._iface)
             return bool(new_uids)
 
         self._run_mutation(_dup)
@@ -1274,9 +1259,7 @@ class RuleEditorDockWidget(QgsDockWidget):
         if not uids or not self._adapter or self._current_layer is None:
             return
         self._run_mutation(
-            lambda: self._adapter.bulk_delete(
-                self._current_layer, uids, iface=self._iface
-            ),
+            lambda: self._adapter.bulk_delete(self._current_layer, uids, iface=self._iface),
             preserve_selection=set(),
         )
 
@@ -1284,7 +1267,7 @@ class RuleEditorDockWidget(QgsDockWidget):
         uids = self.selected_uids()
         if not uids or not self._adapter or self._current_layer is None:
             return
-        moved_uids: List[str] = []
+        moved_uids: list[str] = []
 
         def _move():
             nonlocal moved_uids
@@ -1345,9 +1328,7 @@ class RuleEditorDockWidget(QgsDockWidget):
             return
 
         self.menu_visibility.addSeparator()
-        states = LayerStateManager.list_presets(
-            self._current_layer, self._adapter.mode_id
-        )
+        states = LayerStateManager.list_presets(self._current_layer, self._adapter.mode_id)
         names = sorted(states.keys())
         if names:
             for name in names:
@@ -1380,12 +1361,8 @@ class RuleEditorDockWidget(QgsDockWidget):
                 overwrite_menu.addAction(
                     name, lambda _=False, n=name: self.overwrite_layer_state(n)
                 )
-                rename_menu.addAction(
-                    name, lambda _=False, n=name: self.rename_layer_state(n)
-                )
-                delete_menu.addAction(
-                    name, lambda _=False, n=name: self.delete_layer_state(n)
-                )
+                rename_menu.addAction(name, lambda _=False, n=name: self.rename_layer_state(n))
+                delete_menu.addAction(name, lambda _=False, n=name: self.delete_layer_state(n))
         self.menu_visibility.addAction(
             theme_icon("mActionStyleManager.svg"),
             "Manage Layer States...",
@@ -1406,9 +1383,7 @@ class RuleEditorDockWidget(QgsDockWidget):
     def save_new_layer_state(self) -> None:
         if self._current_layer is None or self._adapter is None:
             return
-        name, ok = QtWidgets.QInputDialog.getText(
-            self, "Save Layer State", "Layer state name:"
-        )
+        name, ok = QtWidgets.QInputDialog.getText(self, "Save Layer State", "Layer state name:")
         if ok and name.strip():
             LayerStateManager.save_preset(
                 self._current_layer,
@@ -1441,9 +1416,7 @@ class RuleEditorDockWidget(QgsDockWidget):
     def delete_layer_state(self, name: str) -> None:
         if self._current_layer is None or self._adapter is None:
             return
-        LayerStateManager.delete_preset(
-            self._current_layer, self._adapter.mode_id, name
-        )
+        LayerStateManager.delete_preset(self._current_layer, self._adapter.mode_id, name)
 
     def open_presets_dialog(self) -> None:
         if self._current_layer is None or self._adapter is None:
@@ -1514,8 +1487,8 @@ class RuleEditorDockWidget(QgsDockWidget):
             self.btn_inspect.blockSignals(False)
 
     def apply_inspected_features(
-        self, inspected_features: list, summary: Optional[str] = None
-    ) -> Set[str]:
+        self, inspected_features: list, summary: str | None = None
+    ) -> set[str]:
         """Match *inspected_features* against current rules and highlight/filter matches."""
         if self._current_layer is None or self._adapter is None:
             return set()
@@ -1568,27 +1541,21 @@ class RuleEditorDockWidget(QgsDockWidget):
                 and not item.icon(0).isNull()
             ):
                 rect = self.tree.visualItemRect(item)
-                cb_w = self.tree.style().pixelMetric(
-                    QtWidgets.QStyle.PixelMetric.PM_IndicatorWidth
-                )
+                cb_w = self.tree.style().pixelMetric(QtWidgets.QStyle.PixelMetric.PM_IndicatorWidth)
                 icon_w = self.tree.iconSize().width() or 16
                 icon_left = rect.left() + cb_w + 4
                 icon_right = icon_left + icon_w + 6
                 if icon_left <= pos.x() <= icon_right:
                     uid = item.data(0, ROLE_UID)
                     if uid is not None:
-                        QtCore.QTimer.singleShot(
-                            0, lambda u=uid: self._open_rule_editor_safe(u)
-                        )
+                        QtCore.QTimer.singleShot(0, lambda u=uid: self._open_rule_editor_safe(u))
         return super().eventFilter(obj, event)
 
     def _open_rule_editor_safe(self, uid: str) -> None:
         if not self._cleaned_up and not is_qt_deleted(self):
             self.open_rule_editor(uid)
 
-    def _on_item_double_clicked(
-        self, item: QtWidgets.QTreeWidgetItem, _column: int
-    ) -> None:
+    def _on_item_double_clicked(self, item: QtWidgets.QTreeWidgetItem, _column: int) -> None:
         if item is None or item.data(0, ROLE_IS_GROUP):
             return
         uid = item.data(0, ROLE_UID)
@@ -1610,9 +1577,7 @@ class RuleEditorDockWidget(QgsDockWidget):
             fmt = self._adapter.get_rule_text_format(self._current_layer, uid)
             if fmt is None:
                 return False
-            editor = QgsTextFormatPanelWidget(
-                fmt, canvas, self.panel_stack, self._current_layer
-            )
+            editor = QgsTextFormatPanelWidget(fmt, canvas, self.panel_stack, self._current_layer)
             editor.setDockMode(True)
             editor.setPanelTitle(title)
             self._active_editor_state = {
@@ -1633,10 +1598,8 @@ class RuleEditorDockWidget(QgsDockWidget):
         if sym is None:
             return False
         vl = self._current_layer if is_vector_layer(self._current_layer) else None
-        editor = QgsSymbolSelectorWidget(
-            sym, QgsStyle.defaultStyle(), vl, self.panel_stack
-        )
-        # Keep symbol alive for the full C++ lifetime of QgsSymbolSelectorWidget (including deleteLater).
+        editor = QgsSymbolSelectorWidget(sym, QgsStyle.defaultStyle(), vl, self.panel_stack)
+        # Keep symbol alive for the full C++ lifetime of QgsSymbolSelectorWidget.
         editor._arse_symbol_ref = sym
         editor.setDockMode(True)
         editor.setPanelTitle(title)
@@ -1668,9 +1631,7 @@ class RuleEditorDockWidget(QgsDockWidget):
             return
         self._populating = True
         try:
-            state["adapter"].set_rule_symbol(
-                state["layer"], state["uid"], sym, iface=self._iface
-            )
+            state["adapter"].set_rule_symbol(state["layer"], state["uid"], sym, iface=self._iface)
             state["modified"] = True
         finally:
             self._populating = False
@@ -1697,9 +1658,7 @@ class RuleEditorDockWidget(QgsDockWidget):
         self._active_editor_state = None
         if not self._cleaned_up and not is_qt_deleted(self):
             if state["modified"] and is_layer_alive(state["layer"]):
-                self._history.push(
-                    state["layer"].id(), state["adapter"].mode_id, state["snapshot"]
-                )
+                self._history.push(state["layer"].id(), state["adapter"].mode_id, state["snapshot"])
             self.reload_rules(preserve_selection={state["uid"]})
 
     def _close_sub_panels(self) -> None:

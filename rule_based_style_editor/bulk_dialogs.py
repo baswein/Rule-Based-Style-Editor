@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Optional
-
-from qgis.PyQt import QtCore, QtGui, QtWidgets
 from qgis.gui import (
     QgsColorButton,
     QgsDoubleSpinBox,
@@ -13,6 +10,7 @@ from qgis.gui import (
     QgsScaleRangeWidget,
     QgsSpinBox,
 )
+from qgis.PyQt import QtCore, QtGui, QtWidgets
 
 from .presets import PresetManager
 from .qt_compat import DialogCode, Orientation, exec_dialog
@@ -204,10 +202,14 @@ class SymbolStyleDialog(QtWidgets.QDialog):
     def values(self) -> dict:
         return {
             "opacity": self.opacity_widget.opacity() if self.chk_opacity.isChecked() else None,
-            "color_mode": self.combo_color_mode.currentData() if self.chk_color.isChecked() else None,
+            "color_mode": (
+                self.combo_color_mode.currentData() if self.chk_color.isChecked() else None
+            ),
             "color": self.btn_pick_color.color(),
             "width_factor": self.spin_width_factor.value() if self.chk_width.isChecked() else None,
-            "buffer_enabled": self.combo_buffer.currentData() if self.chk_buffer.isChecked() else None,
+            "buffer_enabled": (
+                self.combo_buffer.currentData() if self.chk_buffer.isChecked() else None
+            ),
         }
 
 
@@ -356,9 +358,7 @@ class PresetDialog(QtWidgets.QDialog):
         item = self.list_presets.currentItem()
         if item is None:
             return
-        PresetManager.save_preset(
-            self._layer, self._adapter.mode_id, item.text(), self._records
-        )
+        PresetManager.save_preset(self._layer, self._adapter.mode_id, item.text(), self._records)
         self._reload_list()
 
     def _rename_selected(self) -> None:
@@ -438,16 +438,14 @@ class HslColorDialog(QtWidgets.QDialog):
 
         # Quick theme presets row
         presets_row = QtWidgets.QHBoxLayout()
-        for label, h, s, l in (
+        for label, h, s, light in (
             ("Muted Basemap", 0, -65, 18),
             ("Dark Mode", 0, -35, -45),
             ("Grayscale", 0, -100, 0),
             ("Reset", 0, 0, 0),
         ):
             btn = QtWidgets.QPushButton(label)
-            btn.clicked.connect(
-                lambda _=False, hv=h, sv=s, lv=l: self.set_values(hv, sv, lv)
-            )
+            btn.clicked.connect(lambda _=False, hv=h, sv=s, lv=light: self.set_values(hv, sv, lv))
             presets_row.addWidget(btn)
         layout.addLayout(presets_row)
 
@@ -471,9 +469,7 @@ class HslColorDialog(QtWidgets.QDialog):
         lbl = QtWidgets.QLabel(f"{value}{suffix}")
         lbl.setMinimumWidth(42)
         slider.valueChanged.connect(
-            lambda v, l_widget=lbl, sfx=suffix: l_widget.setText(
-                f"{'+' if v > 0 else ''}{v}{sfx}"
-            )
+            lambda v, l_widget=lbl, sfx=suffix: l_widget.setText(f"{'+' if v > 0 else ''}{v}{sfx}")
         )
         slider.valueChanged.connect(self._schedule_preview)
         return slider, lbl
@@ -493,9 +489,7 @@ class HslColorDialog(QtWidgets.QDialog):
         self.slider_light.setValue(light_pct)
 
     def values(self):
-        opacity = (
-            self.opacity_widget.opacity() if self.chk_opacity.isChecked() else None
-        )
+        opacity = self.opacity_widget.opacity() if self.chk_opacity.isChecked() else None
         return (
             float(self.slider_hue.value()),
             self.slider_sat.value() / 100.0,
@@ -515,17 +509,13 @@ class HslColorDialog(QtWidgets.QDialog):
         if checked:
             self._apply_preview_now()
         elif self._preview_applied and self._base_snapshot is not None:
-            self._adapter.restore_snapshot(
-                self._layer, self._base_snapshot, iface=self._iface
-            )
+            self._adapter.restore_snapshot(self._layer, self._base_snapshot, iface=self._iface)
             self._preview_applied = False
 
     def _apply_preview_now(self) -> None:
         if self._layer is None or self._adapter is None or self._base_snapshot is None:
             return
-        self._adapter.restore_snapshot(
-            self._layer, self._base_snapshot, iface=self._iface
-        )
+        self._adapter.restore_snapshot(self._layer, self._base_snapshot, iface=self._iface)
         hue, sat, light, op = self.values()
         if self._has_changes():
             self._adapter.bulk_adjust_hsl(
@@ -547,23 +537,19 @@ class HslColorDialog(QtWidgets.QDialog):
             self._apply_preview_now()
             self.committed = True
         elif self._preview_applied and self._base_snapshot is not None:
-            self._adapter.restore_snapshot(
-                self._layer, self._base_snapshot, iface=self._iface
-            )
+            self._adapter.restore_snapshot(self._layer, self._base_snapshot, iface=self._iface)
             self._preview_applied = False
         super().accept()
 
     def reject(self) -> None:
         self._preview_timer.stop()
         if self._preview_applied and self._base_snapshot is not None:
-            self._adapter.restore_snapshot(
-                self._layer, self._base_snapshot, iface=self._iface
-            )
+            self._adapter.restore_snapshot(self._layer, self._base_snapshot, iface=self._iface)
             self._preview_applied = False
         super().reject()
 
 
-def prompt_sublayer_name(parent, existing_sublayers) -> Optional[str]:
+def prompt_sublayer_name(parent, existing_sublayers) -> str | None:
     """Prompt for a vector tile sub-layer name."""
     dlg = QtWidgets.QInputDialog(parent)
     dlg.setWindowTitle("Assign Tile Sub-layer")

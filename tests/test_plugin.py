@@ -1,20 +1,18 @@
 """Automated PyQGIS & Qt tests for Rule Based Style Editor.
 
-Run against QGIS 4:
-    /Applications/QGIS.app/Contents/MacOS/python -s -m unittest discover -s tests -v
-
-Run against QGIS 3.44:
-    PYTHONHOME="/Applications/QGIS 3-44.app/Contents/Frameworks" \
-      "/Applications/QGIS 3-44.app/Contents/MacOS/python3.12" -s -m unittest discover -s tests -v
+Run via Makefile:
+    make test       # QGIS 4
+    make test-qgis3 # QGIS 3.44
 """
 
 from __future__ import annotations
 
+import atexit
+import gc
 import os
 import sys
 import unittest
 
-from qgis.PyQt import QtCore, QtGui, QtWidgets
 from qgis.core import (
     Qgis,
     QgsApplication,
@@ -39,13 +37,15 @@ from qgis.core import (
     QgsVectorTileBasicRendererStyle,
     QgsVectorTileLayer,
 )
+from qgis.PyQt import QtCore, QtGui, QtWidgets
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
+from qgis.gui import QgsDockWidget, QgsMapCanvas, QgsMapMouseEvent
+
 import rule_based_style_editor as plugin_pkg
-from qgis.gui import QgsMapCanvas
 from rule_based_style_editor.adapters import (
     InspectedFeature,
     RuleBasedVectorAdapter,
@@ -62,11 +62,22 @@ from rule_based_style_editor.bulk_dialogs import (
     ZoomRangeDialog,
 )
 from rule_based_style_editor.inspect_tool import RuleInspectMapTool
-from rule_based_style_editor.panel import ROLE_IS_GROUP, ROLE_UID, RuleEditorDockWidget
+from rule_based_style_editor.panel import ROLE_IS_GROUP, RuleEditorDockWidget
 from rule_based_style_editor.presets import PresetManager, UndoHistory
 from rule_based_style_editor.qt_compat import CheckState
 
 _QGS_APP = None
+
+
+def _shutdown_qgis():
+    global _QGS_APP
+    if _QGS_APP is not None:
+        QgsProject.instance().clear()
+        QtWidgets.QApplication.processEvents()
+        gc.collect()
+        QtWidgets.QApplication.processEvents()
+        _QGS_APP.exitQgis()
+        _QGS_APP = None
 
 
 def setUpModule():
@@ -75,19 +86,14 @@ def setUpModule():
     if QgsApplication.instance() is None:
         _QGS_APP = QgsApplication([], False)
         _QGS_APP.initQgis()
+        atexit.register(_shutdown_qgis)
 
 
 def tearDownModule():
-    global _QGS_APP
     QgsProject.instance().clear()
     QtWidgets.QApplication.processEvents()
-    import gc
-
     gc.collect()
     QtWidgets.QApplication.processEvents()
-    if _QGS_APP is not None:
-        _QGS_APP.exitQgis()
-        _QGS_APP = None
 
 
 def _make_vt_layer() -> QgsVectorTileLayer:
@@ -346,7 +352,9 @@ class TestVectorTileAdapters(unittest.TestCase):
         ddp = pal.dataDefinedProperties()
         ddp.setProperty(
             QgsPalLayerSettings.Property.Color,
-            QgsProperty.fromExpression("CASE WHEN \"class\" = 'ocean' THEN '#00ff00' ELSE '#222222' END"),
+            QgsProperty.fromExpression(
+                "CASE WHEN \"class\" = 'ocean' THEN '#00ff00' ELSE '#222222' END"
+            ),
         )
         pal.setDataDefinedProperties(ddp)
         lbl_st.setLabelSettings(pal)
@@ -382,7 +390,7 @@ class TestRuleBasedVectorAdapter(unittest.TestCase):
         self.assertEqual(by_name["Motorway"].parent_uid, by_name["Major Roads"].uid)
         self.assertTrue(by_name["Motorway"].is_active_at_view)
 
-        # Isolating child 'Trunk' must keep parent 'Major Roads' active and disable 'Motorway' and 'Residential'
+        # Isolating child 'Trunk' must keep parent 'Major Roads' active and disable siblings.
         self.assertTrue(self.adp.isolate(self.layer, [by_name["Trunk"].uid]))
         after = {r.name: r for r in self.adp.load_rules(self.layer)}
         self.assertTrue(after["Major Roads"].enabled)
@@ -458,9 +466,7 @@ class TestRuleBasedVectorAdapter(unittest.TestCase):
         p_dlg._save_preset()
         self.assertIn("QuickTest", PresetManager.list_presets(self.layer, self.adp.mode_id))
         self.assertTrue(
-            PresetManager.rename_preset(
-                self.layer, self.adp.mode_id, "QuickTest", "RenamedState"
-            )
+            PresetManager.rename_preset(self.layer, self.adp.mode_id, "QuickTest", "RenamedState")
         )
         self.assertIn("RenamedState", PresetManager.list_presets(self.layer, self.adp.mode_id))
         self.assertNotIn("QuickTest", PresetManager.list_presets(self.layer, self.adp.mode_id))
@@ -540,15 +546,28 @@ class TestRuleBasedVectorAdapter(unittest.TestCase):
                 attributes={"kind": "trunk"},
             )
             rb_matched = dock.apply_inspected_features([rb_clicked])
-            matched_names = {
-                r.name for r in dock._all_records if r.uid in rb_matched
-            }
+            matched_names = {r.name for r in dock._all_records if r.uid in rb_matched}
             self.assertEqual(matched_names, {"Major Roads", "Trunk"})
 
             # Verify RuleInspectMapTool constructs cleanly with QgsMapCanvas
+            # and guards deleted layers in canvasReleaseEvent
             canvas = QgsMapCanvas()
+            canvas.resize(200, 200)
             tool = RuleInspectMapTool(canvas, vt_layer)
             canvas.setMapTool(tool)
+
+            orphan_vt = _make_vt_layer()
+            tool.set_target_layer(orphan_vt)
+            from qgis.PyQt import sip
+
+            sip.delete(orphan_vt)
+            ev = QgsMapMouseEvent(
+                canvas,
+                QtCore.QEvent.Type.MouseButtonRelease,
+                QtCore.QPoint(50, 50),
+                QtCore.Qt.MouseButton.LeftButton,
+            )
+            tool.canvasReleaseEvent(ev)
             canvas.unsetMapTool(tool)
             tool.deleteLater()
             canvas.deleteLater()
@@ -572,6 +591,13 @@ class TestDockPanelAndPluginLifecycle(unittest.TestCase):
     def test_panel_multi_select_checkbox_and_group_toggle(self):
         dock = RuleEditorDockWidget(iface=None)
         try:
+            self.assertIsInstance(dock, QgsDockWidget)
+            self.assertFalse(dock._initial_loaded)
+            self.assertEqual(dock.tree.topLevelItemCount(), 0)
+            dock.show()
+            QtWidgets.QApplication.processEvents()
+            self.assertTrue(dock._initial_loaded)
+
             dock.set_layer(self.vt_layer)
             dock.chk_group_sublayer.setChecked(True)
             self.assertFalse(dock.btn_visibility.icon().isNull())
@@ -641,7 +667,7 @@ class TestDockPanelAndPluginLifecycle(unittest.TestCase):
             styles = self.vt_layer.renderer().styles()
             self.assertFalse(styles[1].isEnabled())
 
-            # Inline BulkEditSection actions: zoom, opacity, native QgsColorButton, HSL live preview + commit, and collapse toggle
+            # Inline BulkEditSection: zoom, opacity, QgsColorButton, HSL preview/commit
             dock.edit_search.clear()
             dock.select_uids({"0"})
             self.assertEqual(dock.bulk_section.group_box.title(), "Bulk Edit (1 selected)")
@@ -679,7 +705,7 @@ class TestDockPanelAndPluginLifecycle(unittest.TestCase):
             self.assertEqual(edited_styles[0].symbol().color().name(), "#aa5500")
             self.assertTrue(dock.btn_undo.isEnabled())
 
-            # Switch to labeling mode tab on the same vector tile layer & test QgsTextFormatPanelWidget stack
+            # Switch to labeling mode tab and test QgsTextFormatPanelWidget stack
             self.assertEqual(dock.mode_tabs.count(), 2)
             self.assertEqual(dock.current_mode_id(), "vt_symbology")
             self.assertTrue(dock.set_mode("vt_labeling"))
@@ -720,6 +746,13 @@ class TestDockPanelAndPluginLifecycle(unittest.TestCase):
     def test_layer_removal_after_selection_and_scheduled_refresh(self):
         dock = RuleEditorDockWidget(iface=None)
         try:
+            self.assertIsInstance(dock, QgsDockWidget)
+            self.assertFalse(dock._initial_loaded)
+            self.assertEqual(dock.tree.topLevelItemCount(), 0)
+            dock.show()
+            QtWidgets.QApplication.processEvents()
+            self.assertTrue(dock._initial_loaded)
+
             dock.set_layer(self.vt_layer)
             self.assertIs(dock._current_layer, self.vt_layer)
 
@@ -795,12 +828,53 @@ class TestDockPanelAndPluginLifecycle(unittest.TestCase):
         plugin = plugin_pkg.classFactory(iface)
         plugin.initGui()
         self.assertIsNotNone(plugin.dock_widget)
+        self.assertFalse(plugin.dock_widget._initial_loaded)
         self.assertEqual(len(iface.actions), 1)
         plugin.unload()
         self.assertIsNone(plugin.dock_widget)
         self.assertEqual(len(iface.actions), 0)
         iface._win.deleteLater()
         QtWidgets.QApplication.processEvents()
+
+    def test_tree_preserves_scroll_position_on_rebuild(self):
+        vt_many = QgsVectorTileLayer(
+            "type=xyz&url=https://example.com/{z}/{x}/{y}.pbf", "Many Rules"
+        )
+        styles = []
+        for idx in range(40):
+            st = QgsVectorTileBasicRendererStyle(
+                f"Rule {idx}", f"sub_{idx % 3}", Qgis.GeometryType.Line
+            )
+            st.setSymbol(QgsLineSymbol.createSimple({"color": "#3366cc", "width": "1.0"}))
+            st.setEnabled(True)
+            styles.append(st)
+        rend = QgsVectorTileBasicRenderer()
+        rend.setStyles(styles)
+        vt_many.setRenderer(rend)
+        QgsProject.instance().addMapLayer(vt_many)
+
+        dock = RuleEditorDockWidget(iface=None)
+        try:
+            dock.resize(320, 260)
+            dock.show()
+            dock.set_layer(vt_many)
+            dock.chk_group_sublayer.setChecked(False)
+            QtWidgets.QApplication.processEvents()
+
+            sb = dock.tree.verticalScrollBar()
+            self.assertGreater(sb.maximum(), 0)
+            sb.setValue(sb.maximum() // 2)
+            saved = sb.value()
+            self.assertGreater(saved, 0)
+
+            dock.select_uids({"15"})
+            dock.hide_selected()
+            QtWidgets.QApplication.processEvents()
+            self.assertEqual(dock.tree.verticalScrollBar().value(), saved)
+        finally:
+            dock.cleanup()
+            dock.deleteLater()
+            QtWidgets.QApplication.processEvents()
 
 
 if __name__ == "__main__":
