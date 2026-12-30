@@ -10,7 +10,9 @@ def is_qt_deleted(obj) -> bool:
         return True
     try:
         return bool(sip.isdeleted(obj))
-    except Exception:
+    except RuntimeError:
+        return True
+    except TypeError:
         return False
 
 
@@ -32,8 +34,6 @@ DockWidgetArea = QtCore.Qt.DockWidgetArea
 ContextMenuPolicy = QtCore.Qt.ContextMenuPolicy
 KeyboardModifier = QtCore.Qt.KeyboardModifier
 Orientation = QtCore.Qt.Orientation
-SortOrder = QtCore.Qt.SortOrder
-MatchFlag = QtCore.Qt.MatchFlag
 
 SelectionMode = QtWidgets.QAbstractItemView.SelectionMode
 SelectionBehavior = QtWidgets.QAbstractItemView.SelectionBehavior
@@ -92,17 +92,24 @@ def normalize_geometry_type(geom_type) -> int:
 def is_unknown_geometry_type(geom_type) -> bool:
     """Return True if *geom_type* represents an unknown geometry type."""
     code = normalize_geometry_type(geom_type)
-    unknown_codes = {int(Qgis.GeometryType.Unknown), int(QgsWkbTypes.UnknownGeometry)}
+    unknown_codes = {int(QgsWkbTypes.UnknownGeometry)}
+    if hasattr(Qgis, "GeometryType"):
+        unknown_codes.add(int(Qgis.GeometryType.Unknown))
     return code in unknown_codes
 
 
 def geometry_type_label(geom_type) -> str:
     """Return a concise human-readable geometry label (Point/Line/Polygon/Unknown)."""
     code = normalize_geometry_type(geom_type)
-    point_codes = {int(Qgis.GeometryType.Point), int(QgsWkbTypes.PointGeometry)}
-    line_codes = {int(Qgis.GeometryType.Line), int(QgsWkbTypes.LineGeometry)}
-    poly_codes = {int(Qgis.GeometryType.Polygon), int(QgsWkbTypes.PolygonGeometry)}
-    null_codes = {int(Qgis.GeometryType.Null), int(QgsWkbTypes.NullGeometry)}
+    point_codes = {int(QgsWkbTypes.PointGeometry)}
+    line_codes = {int(QgsWkbTypes.LineGeometry)}
+    poly_codes = {int(QgsWkbTypes.PolygonGeometry)}
+    null_codes = {int(QgsWkbTypes.NullGeometry)}
+    if hasattr(Qgis, "GeometryType"):
+        point_codes.add(int(Qgis.GeometryType.Point))
+        line_codes.add(int(Qgis.GeometryType.Line))
+        poly_codes.add(int(Qgis.GeometryType.Polygon))
+        null_codes.add(int(Qgis.GeometryType.Null))
     if code in point_codes:
         return "Point"
     if code in line_codes:

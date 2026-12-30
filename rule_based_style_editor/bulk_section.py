@@ -16,7 +16,7 @@ from qgis.gui import (
 from qgis.PyQt import QtCore, QtGui, QtWidgets
 
 from .adapters import VectorTileLabelingAdapter
-from .qt_compat import Orientation, is_layer_alive, theme_icon
+from .qt_compat import Orientation, is_layer_alive, is_qt_deleted, theme_icon
 
 
 class BulkEditSection(QtWidgets.QWidget):
@@ -272,13 +272,15 @@ class BulkEditSection(QtWidgets.QWidget):
         sub_row.addWidget(self.btn_assign_sublayer)
         layout.addLayout(sub_row)
 
-        struct_row = QtWidgets.QHBoxLayout()
-        struct_row.setSpacing(4)
-        self.btn_duplicate = QtWidgets.QToolButton()
-        self.btn_duplicate.setAutoRaise(True)
-        self.btn_duplicate.setIcon(theme_icon("mActionDuplicateLayer.svg"))
-        self.btn_duplicate.setToolTip("Duplicate selected rules")
-        self.btn_duplicate.clicked.connect(self._panel.duplicate_selected)
+        struct_bar = QtWidgets.QToolBar(self)
+        struct_bar.setMovable(False)
+        struct_bar.setFloatable(False)
+        struct_bar.setIconSize(QtCore.QSize(16, 16))
+        struct_bar.setStyleSheet("QToolBar { border: 0px; spacing: 2px; padding: 0px; }")
+
+        self.btn_duplicate = self._struct_btn(
+            "mActionDuplicateLayer.svg", "Duplicate selected rules", self._panel.duplicate_selected
+        )
 
         self.btn_move_up = self._struct_btn(
             "mActionArrowUp.svg", "Move selected up", lambda: self._panel.move_selected("up")
@@ -308,9 +310,8 @@ class BulkEditSection(QtWidgets.QWidget):
             self.btn_move_bottom,
             self.btn_delete,
         ):
-            struct_row.addWidget(btn)
-        struct_row.addStretch(1)
-        layout.addLayout(struct_row)
+            struct_bar.addWidget(btn)
+        layout.addWidget(struct_bar)
         return page
 
     @staticmethod
@@ -333,6 +334,7 @@ class BulkEditSection(QtWidgets.QWidget):
     def _struct_btn(self, icon_name: str, tooltip: str, slot) -> QtWidgets.QToolButton:
         btn = QtWidgets.QToolButton(self)
         btn.setAutoRaise(True)
+        btn.setIconSize(QtCore.QSize(16, 16))
         btn.setIcon(theme_icon(icon_name))
         btn.setToolTip(tooltip)
         btn.clicked.connect(slot)
@@ -368,7 +370,7 @@ class BulkEditSection(QtWidgets.QWidget):
         sublayers: Iterable[str],
     ) -> None:
         """Update enabled/visible controls to match active layer, mode, and selection."""
-        self.tabs.setEnabled(has_layer)
+        self.tabs.setEnabled(has_layer and (sel_count > 0 or filtered_count > 0))
         if not has_layer or adapter is None:
             self.group_box.setTitle("Bulk Edit")
             return
@@ -569,6 +571,8 @@ class BulkEditSection(QtWidgets.QWidget):
             self.discard_preview_state()
 
     def _apply_hsl_preview(self) -> None:
+        if self._panel._cleaned_up or is_qt_deleted(self):
+            return
         lyr = self._panel._current_layer
         adp = self._panel._adapter
         uids = self._panel._target_uids_or_filtered()
@@ -589,10 +593,12 @@ class BulkEditSection(QtWidgets.QWidget):
     def commit_hsl(self) -> None:
         """Commit current HSL slider adjustments as a single undoable step."""
         self._hsl_timer.stop()
+        if self._panel._cleaned_up or is_qt_deleted(self):
+            return
         lyr = self._panel._current_layer
         adp = self._panel._adapter
         uids = self._panel._target_uids_or_filtered()
-        if lyr is None or adp is None or not uids or not self._has_hsl_delta():
+        if not is_layer_alive(lyr) or adp is None or not uids or not self._has_hsl_delta():
             return
         self._ensure_preview_snapshot()
         base_snap = self._preview_snapshot

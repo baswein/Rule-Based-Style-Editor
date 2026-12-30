@@ -251,6 +251,9 @@ class RuleEditorDockWidget(QgsDockWidget):
         banner_row.setSpacing(4)
         self.lbl_inspect = QtWidgets.QLabel()
         self.lbl_inspect.setWordWrap(False)
+        self.lbl_inspect.setSizePolicy(
+            QtWidgets.QSizePolicy.Policy.Ignored, QtWidgets.QSizePolicy.Policy.Preferred
+        )
         self.chk_filter_inspected = QtWidgets.QCheckBox("Filter to matches")
         self.chk_filter_inspected.setChecked(True)
         self.chk_filter_inspected.toggled.connect(self.apply_filters)
@@ -345,18 +348,6 @@ class RuleEditorDockWidget(QgsDockWidget):
             btn.setChecked(checked)
         return btn
 
-    def _make_action_btn(
-        self,
-        icon_name: str,
-        text: str,
-        tooltip: str,
-        slot,
-        text_beside_icon: bool = False,
-    ) -> QtWidgets.QToolButton:
-        btn = self._make_icon_btn(icon_name, text, tooltip, text_beside_icon=text_beside_icon)
-        btn.clicked.connect(slot)
-        return btn
-
     def _connect_signals(self) -> None:
         self.combo_layer.currentIndexChanged.connect(self._on_layer_combo_changed)
         self.mode_tabs.currentChanged.connect(self._on_mode_changed)
@@ -397,8 +388,24 @@ class RuleEditorDockWidget(QgsDockWidget):
         self._pending_checks.clear()
         if hasattr(self, "bulk_section"):
             self.bulk_section.cleanup()
-        self._close_sub_panels()
+        self._close_sub_panels(commit_history=False)
         self._deactivate_inspect_tool()
+        if not is_qt_deleted(self._inspect_tool):
+            for sig_name, slot in (
+                ("featuresInspected", self.apply_inspected_features),
+                ("toolDeactivated", self._on_inspect_tool_deactivated),
+            ):
+                sig = getattr(self._inspect_tool, sig_name, None)
+                if sig is not None:
+                    try:
+                        sig.disconnect(slot)
+                    except (TypeError, RuntimeError):
+                        pass
+            try:
+                self._inspect_tool.deleteLater()
+            except RuntimeError:
+                pass
+        self._inspect_tool = None
         self._disconnect_layer_signals()
         project = QgsProject.instance()
         if not is_qt_deleted(project):
@@ -409,21 +416,21 @@ class RuleEditorDockWidget(QgsDockWidget):
             ):
                 try:
                     sig.disconnect(slot)
-                except Exception:
+                except (TypeError, RuntimeError):
                     pass
         if not is_qt_deleted(self._iface):
             try:
                 self._iface.currentLayerChanged.disconnect(self._on_iface_current_layer_changed)
-            except Exception:
+            except (TypeError, RuntimeError):
                 pass
             try:
                 canvas = self._iface.mapCanvas()
-            except Exception:
+            except (AttributeError, RuntimeError):
                 canvas = None
             if not is_qt_deleted(canvas):
                 try:
                     canvas.scaleChanged.disconnect(self._on_canvas_scale_changed)
-                except Exception:
+                except (TypeError, RuntimeError):
                     pass
         if hasattr(self, "tree") and not is_qt_deleted(self.tree):
             try:
@@ -448,7 +455,7 @@ class RuleEditorDockWidget(QgsDockWidget):
                 sig = getattr(layer, sig_name, None)
                 if sig is not None:
                     sig.disconnect(self._on_external_layer_style_changed)
-            except Exception:
+            except (TypeError, RuntimeError):
                 pass
 
     def _connect_layer_signals(self, layer) -> None:
@@ -460,7 +467,7 @@ class RuleEditorDockWidget(QgsDockWidget):
                 sig = getattr(layer, sig_name, None)
                 if sig is not None:
                     sig.connect(self._on_external_layer_style_changed)
-            except Exception:
+            except (TypeError, RuntimeError):
                 pass
         self._connected_layer = layer
 
@@ -480,11 +487,12 @@ class RuleEditorDockWidget(QgsDockWidget):
             ]
         if self._current_layer_id in removed or is_qt_deleted(self._current_layer):
             self._reload_timer.stop()
-            self._close_sub_panels()
+            self._close_sub_panels(commit_history=False)
+            self._deactivate_inspect_tool()
             self._disconnect_layer_signals()
             if hasattr(self, "bulk_section"):
                 self.bulk_section.discard_preview_state()
-            if self._inspect_tool is not None:
+            if self._inspect_tool is not None and not is_qt_deleted(self._inspect_tool):
                 self._inspect_tool.set_target_layer(None)
             self._current_layer = None
             self._current_layer_id = None
@@ -598,6 +606,8 @@ class RuleEditorDockWidget(QgsDockWidget):
         if self._cleaned_up or is_qt_deleted(self):
             return
         self._initial_loaded = True
+        self._check_timer.stop()
+        self._pending_checks.clear()
         self._close_sub_panels()
         if not is_layer_alive(layer) or not adapters_for_layer(layer):
             layer = None
@@ -608,8 +618,10 @@ class RuleEditorDockWidget(QgsDockWidget):
         self.clear_inspect_filter(reapply=False)
         if hasattr(self, "bulk_section"):
             self.bulk_section.discard_preview_state()
-        if self._inspect_tool is not None:
+        if self._inspect_tool is not None and not is_qt_deleted(self._inspect_tool):
             self._inspect_tool.set_target_layer(layer)
+        if layer is None:
+            self._deactivate_inspect_tool()
 
         if layer is not None:
             idx = self.combo_layer.findData(layer.id())
@@ -646,6 +658,8 @@ class RuleEditorDockWidget(QgsDockWidget):
         self.set_layer(layer)
 
     def _on_mode_changed(self) -> None:
+        self._check_timer.stop()
+        self._pending_checks.clear()
         self._close_sub_panels()
         mode_id = self.current_mode_id()
         self._adapter = next(
@@ -902,10 +916,9 @@ class RuleEditorDockWidget(QgsDockWidget):
         stack = [self.tree.topLevelItem(i) for i in range(self.tree.topLevelItemCount())]
         while stack:
             item = stack.pop(0)
-            if item.data(0, ROLE_IS_GROUP):
-                for j in range(item.childCount()):
-                    stack.append(item.child(j))
-            else:
+            for j in range(item.childCount()):
+                stack.append(item.child(j))
+            if not item.data(0, ROLE_IS_GROUP):
                 yield item
 
     def select_uids(self, target_uids: set[str]) -> None:
@@ -926,8 +939,10 @@ class RuleEditorDockWidget(QgsDockWidget):
         fn,
         preserve_selection: set[str] | None = None,
     ) -> bool:
-        if self._current_layer is None or self._adapter is None:
+        if not is_layer_alive(self._current_layer) or self._adapter is None:
             return False
+        if hasattr(self, "bulk_section"):
+            self.bulk_section.discard_preview_state()
         snapshot = self._adapter.capture_snapshot(self._current_layer)
         self._populating = True
         try:
@@ -942,8 +957,10 @@ class RuleEditorDockWidget(QgsDockWidget):
         return changed
 
     def undo(self) -> None:
-        if self._current_layer is None or self._adapter is None:
+        if not is_layer_alive(self._current_layer) or self._adapter is None:
             return
+        if hasattr(self, "bulk_section"):
+            self.bulk_section.discard_preview_state()
         self._populating = True
         try:
             ok = self._history.undo(self._current_layer, self._adapter, iface=self._iface)
@@ -953,8 +970,10 @@ class RuleEditorDockWidget(QgsDockWidget):
             self.reload_rules()
 
     def redo(self) -> None:
-        if self._current_layer is None or self._adapter is None:
+        if not is_layer_alive(self._current_layer) or self._adapter is None:
             return
+        if hasattr(self, "bulk_section"):
+            self.bulk_section.discard_preview_state()
         self._populating = True
         try:
             ok = self._history.redo(self._current_layer, self._adapter, iface=self._iface)
@@ -1274,7 +1293,7 @@ class RuleEditorDockWidget(QgsDockWidget):
             moved_uids = self._adapter.move_rules(
                 self._current_layer, uids, direction, iface=self._iface
             )
-            return moved_uids != uids or direction in ("up", "down", "top", "bottom")
+            return bool(moved_uids)
 
         self._run_mutation(_move)
         if moved_uids:
@@ -1480,8 +1499,10 @@ class RuleEditorDockWidget(QgsDockWidget):
                 self.btn_inspect.blockSignals(False)
 
     def _on_inspect_tool_deactivated(self) -> None:
+        if self._cleaned_up or is_qt_deleted(self):
+            return
         self._prev_map_tool = None
-        if self.btn_inspect.isChecked():
+        if not is_qt_deleted(self.btn_inspect) and self.btn_inspect.isChecked():
             self.btn_inspect.blockSignals(True)
             self.btn_inspect.setChecked(False)
             self.btn_inspect.blockSignals(False)
@@ -1542,7 +1563,8 @@ class RuleEditorDockWidget(QgsDockWidget):
             ):
                 rect = self.tree.visualItemRect(item)
                 cb_w = self.tree.style().pixelMetric(QtWidgets.QStyle.PixelMetric.PM_IndicatorWidth)
-                icon_w = self.tree.iconSize().width() or 16
+                raw_icon_w = self.tree.iconSize().width()
+                icon_w = raw_icon_w if raw_icon_w > 0 else 16
                 icon_left = rect.left() + cb_w + 4
                 icon_right = icon_left + icon_w + 6
                 if icon_left <= pos.x() <= icon_right:
@@ -1625,7 +1647,11 @@ class RuleEditorDockWidget(QgsDockWidget):
         state = self._active_editor_state
         if not state or self._cleaned_up or is_qt_deleted(self):
             return
+        if not is_layer_alive(state["layer"]):
+            return
         widget = state["widget"]
+        if is_qt_deleted(widget):
+            return
         sym = widget.symbol() or state["symbol"]
         if sym is None:
             return
@@ -1640,7 +1666,11 @@ class RuleEditorDockWidget(QgsDockWidget):
         state = self._active_editor_state
         if not state or self._cleaned_up or is_qt_deleted(self):
             return
+        if not is_layer_alive(state["layer"]):
+            return
         widget = state["widget"]
+        if is_qt_deleted(widget):
+            return
         fmt = widget.format()
         self._populating = True
         try:
@@ -1659,9 +1689,12 @@ class RuleEditorDockWidget(QgsDockWidget):
         if not self._cleaned_up and not is_qt_deleted(self):
             if state["modified"] and is_layer_alive(state["layer"]):
                 self._history.push(state["layer"].id(), state["adapter"].mode_id, state["snapshot"])
-            self.reload_rules(preserve_selection={state["uid"]})
+            if is_layer_alive(self._current_layer):
+                self.reload_rules(preserve_selection={state["uid"]})
 
-    def _close_sub_panels(self) -> None:
+    def _close_sub_panels(self, commit_history: bool = True) -> None:
+        if not commit_history:
+            self._active_editor_state = None
         if not hasattr(self, "panel_stack") or is_qt_deleted(self.panel_stack):
             self._active_editor_state = None
             return
@@ -1835,6 +1868,8 @@ class RuleEditorDockWidget(QgsDockWidget):
 
         has_canvas = self._iface is not None and self._iface.mapCanvas() is not None
         self.btn_inspect.setEnabled(has_layer and has_canvas)
+        if not (has_layer and has_canvas) and self.btn_inspect.isChecked():
+            self._deactivate_inspect_tool()
 
         if has_layer:
             lid = self._current_layer.id()

@@ -70,14 +70,14 @@ _QGS_APP = None
 
 
 def _shutdown_qgis():
-    global _QGS_APP
     if _QGS_APP is not None:
         QgsProject.instance().clear()
+        QtWidgets.QApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
         QtWidgets.QApplication.processEvents()
         gc.collect()
+        QtWidgets.QApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
         QtWidgets.QApplication.processEvents()
         _QGS_APP.exitQgis()
-        _QGS_APP = None
 
 
 def setUpModule():
@@ -483,28 +483,36 @@ class TestRuleBasedVectorAdapter(unittest.TestCase):
         # Saturation -100% turns chromatic colors grayscale
         snap = adp.capture_snapshot(vt)
         dlg = HslColorDialog(vt, adp, ["0", "1"], snap)
-        dlg.set_values(0, -100, 0)
-        dlg._apply_preview_now()
-        preview_styles = vt.renderer().styles()
-        c0 = preview_styles[0].symbol().color()
-        self.assertEqual((c0.red(), c0.green()), (c0.green(), c0.blue()))
+        try:
+            dlg.set_values(0, -100, 0)
+            dlg._apply_preview_now()
+            preview_styles = vt.renderer().styles()
+            c0 = preview_styles[0].symbol().color()
+            self.assertEqual((c0.red(), c0.green()), (c0.green(), c0.blue()))
 
-        # Cancel restores snapshot cleanly
-        dlg.reject()
-        restored_styles = vt.renderer().styles()
-        self.assertEqual(restored_styles[0].symbol().color().name(), orig_water_hex)
+            # Cancel restores snapshot cleanly
+            dlg.reject()
+            restored_styles = vt.renderer().styles()
+            self.assertEqual(restored_styles[0].symbol().color().name(), orig_water_hex)
+        finally:
+            dlg.deleteLater()
+            QtWidgets.QApplication.processEvents()
 
         # Hue shift + opacity commit
         dlg2 = HslColorDialog(vt, adp, ["0"], adp.capture_snapshot(vt))
-        dlg2.set_values(120, 0, -20)
-        dlg2.chk_opacity.setChecked(True)
-        dlg2.opacity_widget.setOpacity(0.6)
-        dlg2.accept()
-        self.assertTrue(dlg2.committed)
-        final_styles = vt.renderer().styles()
-        final_sym = final_styles[0].symbol()
-        self.assertNotEqual(final_sym.color().name(), orig_water_hex)
-        self.assertAlmostEqual(final_sym.opacity(), 0.6, places=2)
+        try:
+            dlg2.set_values(120, 0, -20)
+            dlg2.chk_opacity.setChecked(True)
+            dlg2.opacity_widget.setOpacity(0.6)
+            dlg2.accept()
+            self.assertTrue(dlg2.committed)
+            final_styles = vt.renderer().styles()
+            final_sym = final_styles[0].symbol()
+            self.assertNotEqual(final_sym.color().name(), orig_water_hex)
+            self.assertAlmostEqual(final_sym.opacity(), 0.6, places=2)
+        finally:
+            dlg2.deleteLater()
+            QtWidgets.QApplication.processEvents()
 
         # Also verify HSL on rule-based vector layer
         rb_adp = RuleBasedVectorAdapter()
@@ -575,6 +583,7 @@ class TestRuleBasedVectorAdapter(unittest.TestCase):
         finally:
             dock.cleanup()
             dock.deleteLater()
+            QtWidgets.QApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
             QtWidgets.QApplication.processEvents()
 
 
@@ -586,7 +595,10 @@ class TestDockPanelAndPluginLifecycle(unittest.TestCase):
         QgsProject.instance().addMapLayers([self.vt_layer, self.rb_layer])
 
     def tearDown(self) -> None:
+        QtWidgets.QApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+        QtWidgets.QApplication.processEvents()
         QgsProject.instance().clear()
+        QtWidgets.QApplication.processEvents()
 
     def test_panel_multi_select_checkbox_and_group_toggle(self):
         dock = RuleEditorDockWidget(iface=None)
@@ -741,6 +753,7 @@ class TestDockPanelAndPluginLifecycle(unittest.TestCase):
         finally:
             dock.cleanup()
             dock.deleteLater()
+            QtWidgets.QApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
             QtWidgets.QApplication.processEvents()
 
     def test_layer_removal_after_selection_and_scheduled_refresh(self):
@@ -775,6 +788,7 @@ class TestDockPanelAndPluginLifecycle(unittest.TestCase):
         finally:
             dock.cleanup()
             dock.deleteLater()
+            QtWidgets.QApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
             QtWidgets.QApplication.processEvents()
 
     def test_class_factory_init_and_unload(self):
@@ -810,6 +824,7 @@ class TestDockPanelAndPluginLifecycle(unittest.TestCase):
 
             def removeDockWidget(self, dock):
                 self._win.removeDockWidget(dock)
+                self.docks = [(a, d) for a, d in self.docks if d is not dock]
 
             def addToolBarIcon(self, action):
                 self.actions.append(action)
@@ -874,6 +889,44 @@ class TestDockPanelAndPluginLifecycle(unittest.TestCase):
         finally:
             dock.cleanup()
             dock.deleteLater()
+            QtWidgets.QApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+            QtWidgets.QApplication.processEvents()
+
+    def test_nested_selection_regex_guard_and_hsl_snapshot_reset(self):
+        from rule_based_style_editor.adapters import _replace_text
+        from rule_based_style_editor.qt_compat import is_qt_deleted
+
+        # Invalid regex returns original text cleanly
+        self.assertEqual(_replace_text("class = 'road'", "[unclosed", "x", True), "class = 'road'")
+        # is_qt_deleted treats Python mock as alive and deleted C++ layer as deleted
+        self.assertFalse(is_qt_deleted(object()))
+
+        dock = RuleEditorDockWidget(iface=None)
+        try:
+            dock.show()
+            dock.set_layer(self.rb_layer)
+            child_uid = next(r.uid for r in dock._all_records if r.name == "Motorway")
+            dock.select_uids({child_uid})
+            self.assertEqual(dock.selected_uids(), [child_uid])
+
+            # Boundary move at top should not push no-op undo
+            top_uid = next(r.uid for r in dock._all_records if r.name == "Major Roads")
+            dock.select_uids({top_uid})
+            dock.move_selected("up")
+            self.assertFalse(dock.btn_undo.isEnabled())
+
+            # Non-HSL mutation clears stale HSL preview snapshot
+            dock.set_layer(self.vt_layer)
+            dock.select_uids({"0"})
+            dock.bulk_section.set_hsl_values(30, 0, 0)
+            dock.bulk_section._apply_hsl_preview()
+            self.assertIsNotNone(dock.bulk_section._preview_snapshot)
+            dock.hide_selected()
+            self.assertIsNone(dock.bulk_section._preview_snapshot)
+        finally:
+            dock.cleanup()
+            dock.deleteLater()
+            QtWidgets.QApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
             QtWidgets.QApplication.processEvents()
 
 

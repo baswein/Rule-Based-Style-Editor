@@ -398,7 +398,10 @@ def _replace_text(text: str, find_text: str, replace_text: str, use_regex: bool)
     if not find_text:
         return text
     if use_regex:
-        return re.sub(find_text, replace_text, text)
+        try:
+            return re.sub(find_text, replace_text, text)
+        except re.error:
+            return text
     return text.replace(find_text, replace_text)
 
 
@@ -467,7 +470,7 @@ def refresh_layer_ui(layer, iface=None) -> None:
     if hasattr(layer, "emitStyleChanged"):
         try:
             layer.emitStyleChanged()
-        except Exception:
+        except (AttributeError, RuntimeError):
             pass
     if hasattr(layer, "triggerRepaint"):
         layer.triggerRepaint()
@@ -476,7 +479,7 @@ def refresh_layer_ui(layer, iface=None) -> None:
             ltv = iface.layerTreeView()
             if ltv is not None:
                 ltv.refreshLayerSymbology(layer.id())
-        except Exception:
+        except (AttributeError, RuntimeError):
             pass
 
 
@@ -1356,11 +1359,18 @@ class RuleBasedVectorAdapter(BaseRuleAdapter):
         def _mut(root):
             changed = False
             for rule, key, *_ in self._iter_rules(root):
-                if key in target and bool(rule.active()) != bool(enabled):
+                if key not in target:
+                    continue
+                if bool(rule.active()) != bool(enabled):
                     rule.setActive(bool(enabled))
-                    if enabled:
-                        self._activate_ancestors(rule)
                     changed = True
+                if enabled:
+                    parent = rule.parent()
+                    while parent is not None and parent.parent() is not None:
+                        if not parent.active():
+                            parent.setActive(True)
+                            changed = True
+                        parent = parent.parent()
             return changed
 
         return self._mutate_renderer(layer, _mut, iface=iface)
@@ -1720,8 +1730,8 @@ class RuleBasedVectorAdapter(BaseRuleAdapter):
             _walk(root)
             return changed
 
-        self._mutate_renderer(layer, _mut, iface=iface)
-        return list(target)
+        ok = self._mutate_renderer(layer, _mut, iface=iface)
+        return list(target) if ok else []
 
     def get_rule_symbol(self, layer, uid: str) -> QgsSymbol | None:
         if not self.is_supported(layer):

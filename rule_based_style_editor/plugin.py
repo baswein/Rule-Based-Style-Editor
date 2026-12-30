@@ -7,7 +7,7 @@ import os
 from qgis.PyQt import QtGui
 
 from .panel import RuleEditorDockWidget
-from .qt_compat import DockWidgetArea, QAction
+from .qt_compat import DockWidgetArea, QAction, is_qt_deleted
 
 
 class RuleBasedStyleEditorPlugin:
@@ -19,6 +19,7 @@ class RuleBasedStyleEditorPlugin:
         self.iface = iface
         self.action: QAction | None = None
         self.dock_widget: RuleEditorDockWidget | None = None
+        self._disposed = False
 
     def initGui(self) -> None:
         icon_path = os.path.join(os.path.dirname(__file__), "icons", "plugin_icon.svg")
@@ -38,7 +39,7 @@ class RuleBasedStyleEditorPlugin:
         self.iface.addPluginToMenu(self.MENU_NAME, self.action)
 
     def _toggle_panel(self, visible: bool) -> None:
-        if self.dock_widget is None:
+        if self._disposed or is_qt_deleted(self.dock_widget):
             return
         if visible:
             self.dock_widget.show()
@@ -48,18 +49,52 @@ class RuleBasedStyleEditorPlugin:
             self.dock_widget.hide()
 
     def _sync_action_state(self, visible: bool) -> None:
-        if self.action is not None and self.action.isChecked() != visible:
+        if self._disposed or is_qt_deleted(self.action):
+            return
+        if self.action.isChecked() != visible:
             self.action.blockSignals(True)
             self.action.setChecked(visible)
             self.action.blockSignals(False)
 
     def unload(self) -> None:
-        if self.action is not None:
-            self.iface.removePluginMenu(self.MENU_NAME, self.action)
-            self.iface.removeToolBarIcon(self.action)
-            self.action = None
-        if self.dock_widget is not None:
+        self._disposed = True
+        if self.action is not None and not is_qt_deleted(self.action):
+            try:
+                self.action.toggled.disconnect(self._toggle_panel)
+            except (TypeError, RuntimeError):
+                pass
+            if not is_qt_deleted(self.iface):
+                try:
+                    self.iface.removePluginMenu(self.MENU_NAME, self.action)
+                except RuntimeError:
+                    pass
+                try:
+                    self.iface.removeToolBarIcon(self.action)
+                except RuntimeError:
+                    pass
+            try:
+                self.action.deleteLater()
+            except RuntimeError:
+                pass
+        self.action = None
+        if self.dock_widget is not None and not is_qt_deleted(self.dock_widget):
+            try:
+                self.dock_widget.visibilityChanged.disconnect(self._sync_action_state)
+            except (TypeError, RuntimeError):
+                pass
             self.dock_widget.cleanup()
-            self.iface.removeDockWidget(self.dock_widget)
-            self.dock_widget.deleteLater()
-            self.dock_widget = None
+            try:
+                self.dock_widget.hide()
+                self.dock_widget.setWidget(None)
+            except RuntimeError:
+                pass
+            if not is_qt_deleted(self.iface):
+                try:
+                    self.iface.removeDockWidget(self.dock_widget)
+                except RuntimeError:
+                    pass
+            try:
+                self.dock_widget.deleteLater()
+            except RuntimeError:
+                pass
+        self.dock_widget = None
