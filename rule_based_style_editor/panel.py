@@ -23,6 +23,7 @@ from .adapters import (
     compute_canvas_zoom,
 )
 from .bulk_dialogs import (
+    ApplyTextStyleDialog,
     BulkRenameDialog,
     FilterReplaceDialog,
     HslColorDialog,
@@ -96,6 +97,8 @@ class RuleEditorDockWidget(QgsDockWidget):
         self._inspect_tool: RuleInspectMapTool | None = None
         self._prev_map_tool = None
         self._active_editor_state: dict | None = None
+        self._copied_text_format = None
+        self._copied_text_style_label: str = ""
 
         self._check_timer = QtCore.QTimer(self)
         self._check_timer.setSingleShot(True)
@@ -1163,6 +1166,55 @@ class RuleEditorDockWidget(QgsDockWidget):
 
         self._run_mutation(_apply)
 
+    def copy_selected_text_style(self) -> bool:
+        """Copy QgsTextFormat from the first selected labeling rule for selective pasting."""
+        if not self._adapter or not self._adapter.is_labeling or self._current_layer is None:
+            return False
+        for uid in self.selected_uids():
+            fmt = self._adapter.get_rule_text_format(self._current_layer, uid)
+            if fmt is not None:
+                rec = next((r for r in self._all_records if r.uid == uid), None)
+                self._copied_text_format = fmt
+                self._copied_text_style_label = rec.name if rec is not None else "Rule"
+                if hasattr(self, "bulk_section"):
+                    self.bulk_section.btn_apply_text_style.setToolTip(
+                        f"Copied style ready: {self._copied_text_style_label}"
+                    )
+                return True
+        return False
+
+    def open_text_style_dialog(self, prefer_copied: bool = False) -> bool:
+        """Open selective Copy/Style-Manager Text Format application dialog."""
+        if not self._adapter or not self._adapter.is_labeling or self._current_layer is None:
+            return False
+        uids = self._target_uids_or_filtered()
+        if not uids:
+            return False
+        dlg = ApplyTextStyleDialog(
+            self,
+            count=len(uids),
+            copied_format=self._copied_text_format,
+            copied_label=self._copied_text_style_label,
+            prefer_copied=prefer_copied,
+        )
+        if exec_dialog(dlg) != DialogCode.Accepted:
+            return False
+        source_fmt = dlg.selected_format()
+        aspects = dlg.selected_aspects()
+        if source_fmt is None or not aspects:
+            return False
+        clear_ddp = dlg.clear_data_defined()
+        return self._run_mutation(
+            lambda: self._adapter.bulk_apply_text_format(
+                self._current_layer,
+                uids,
+                source_fmt,
+                aspects,
+                clear_data_defined=clear_ddp,
+                iface=self._iface,
+            )
+        )
+
     def open_hsl_dialog(self) -> None:
         if not self._adapter or self._current_layer is None:
             return
@@ -1787,6 +1839,19 @@ class RuleEditorDockWidget(QgsDockWidget):
                     ),
                 )
 
+        if self._adapter.is_labeling:
+            menu.addAction(
+                theme_icon("mActionEditCopy.svg"),
+                "Copy Text Style",
+                self.copy_selected_text_style,
+            ).setEnabled(has_sel)
+            menu.addAction(
+                theme_icon("mActionEditPaste.svg"),
+                "Apply Text Style...",
+                lambda: self.open_text_style_dialog(
+                    prefer_copied=self._copied_text_format is not None
+                ),
+            )
         menu.addSeparator()
         edit_menu = menu.addMenu(theme_icon("symbologyEdit.svg"), "Bulk Edit")
         edit_menu.addAction(
@@ -1802,6 +1867,12 @@ class RuleEditorDockWidget(QgsDockWidget):
         edit_menu.addAction(
             theme_icon(style_icon), "Symbol / Label Style...", self.open_style_dialog
         )
+        if self._adapter.is_labeling:
+            edit_menu.addAction(
+                theme_icon("propertyicons/labels.svg"),
+                "Apply Text Style (Font / Size / Style Manager)...",
+                self.open_text_style_dialog,
+            )
         edit_menu.addAction(
             theme_icon("mIconColorWheel.svg"),
             "Quick Color / HSL Adjust...",

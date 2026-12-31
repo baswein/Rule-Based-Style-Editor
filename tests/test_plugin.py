@@ -29,6 +29,7 @@ from qgis.core import (
     QgsProperty,
     QgsRuleBasedLabeling,
     QgsRuleBasedRenderer,
+    QgsStyle,
     QgsSymbolLayer,
     QgsTextFormat,
     QgsVectorLayer,
@@ -55,6 +56,7 @@ from rule_based_style_editor.adapters import (
     VectorTileSymbologyAdapter,
 )
 from rule_based_style_editor.bulk_dialogs import (
+    ApplyTextStyleDialog,
     BulkRenameDialog,
     FilterReplaceDialog,
     HslColorDialog,
@@ -432,6 +434,15 @@ class TestVectorTileAdapters(unittest.TestCase):
         # Green (#00ff00, hue 120) + 120 deg -> hue 240 (blue)
         lbl_parts = [int(x) for x in str(lbl_val).split(",")]
         self.assertEqual(lbl_parts[:3], [0, 0, 255])
+
+        # 3. Bulk font family & size scaling on Vector Tile labeling
+        self.assertTrue(
+            self.lbl_adp.bulk_set_label_font(self.layer, ["0"], "Courier", clear_data_defined=True)
+        )
+        self.assertTrue(self.lbl_adp.bulk_scale_label_size(self.layer, ["0"], 1.5))
+        vt_fmt = self.lbl_adp.get_rule_text_format(self.layer, "0")
+        self.assertEqual(vt_fmt.font().family(), "Courier")
+        self.assertGreater(vt_fmt.size(), 10.0)
 
 
 class TestRuleBasedVectorAdapter(unittest.TestCase):
@@ -1087,6 +1098,153 @@ class TestRuleBasedVectorLabelingAdapter(unittest.TestCase):
                 self.adp.get_rule_text_format(self.layer, mw_uid).color().name(),
                 "#cc3300",
             )
+        finally:
+            dock.cleanup()
+            dock.deleteLater()
+            QtWidgets.QApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+            QtWidgets.QApplication.processEvents()
+
+    def test_bulk_font_size_text_format_and_clear_overrides(self):
+        by_name = {r.name: r for r in self.adp.load_rules(self.layer)}
+        mw_uid = by_name["Motorway Label"].uid
+        tr_uid = by_name["Trunk Label"].uid
+
+        # Seed Motorway Label with data-defined Family, Size, and BufferColor overrides
+        lbl_tree = self.layer.labeling().clone()
+        root = lbl_tree.rootRule()
+        mw_rule = next(r for r, k, *_ in self.adp._iter_rules(root) if k == mw_uid)
+        pal = QgsPalLayerSettings(mw_rule.settings())
+        fmt = pal.format()
+        fmt.setSize(12.0)
+        fmt.setColor(QtGui.QColor("#aa1122"))
+        fddp = fmt.dataDefinedProperties()
+        fddp.setProperty(QgsPalLayerSettings.Property.Family, QgsProperty.fromExpression("'Times'"))
+        fddp.setProperty(QgsPalLayerSettings.Property.Size, QgsProperty.fromExpression("14"))
+        fmt.setDataDefinedProperties(fddp)
+        pal.setFormat(fmt)
+        sddp = pal.dataDefinedProperties()
+        sddp.setProperty(
+            QgsPalLayerSettings.Property.BufferColor, QgsProperty.fromExpression("'#ffffff'")
+        )
+        pal.setDataDefinedProperties(sddp)
+        mw_rule.setSettings(pal)
+        self.layer.setLabeling(lbl_tree)
+
+        # 1. Bulk font swap clears Family override while keeping existing Size/Color
+        self.assertTrue(self.adp.bulk_set_label_font(self.layer, [mw_uid], "Helvetica"))
+        after_font_fmt = self.adp.get_rule_text_format(self.layer, mw_uid)
+        self.assertEqual(after_font_fmt.font().family(), "Helvetica")
+        self.assertAlmostEqual(after_font_fmt.size(), 12.0, places=2)
+        self.assertEqual(after_font_fmt.color().name(), "#aa1122")
+        self.assertFalse(
+            after_font_fmt.dataDefinedProperties().isActive(QgsPalLayerSettings.Property.Family)
+        )
+        # Untouched Size override stays intact when changing only font
+        self.assertTrue(
+            after_font_fmt.dataDefinedProperties().isActive(QgsPalLayerSettings.Property.Size)
+        )
+
+        # 2. Bulk scale size scales static size and wraps Size expression
+        self.assertTrue(self.adp.bulk_scale_label_size(self.layer, [mw_uid], 1.5))
+        after_size_fmt = self.adp.get_rule_text_format(self.layer, mw_uid)
+        self.assertAlmostEqual(after_size_fmt.size(), 18.0, places=2)
+        size_prop = after_size_fmt.dataDefinedProperties().property(
+            QgsPalLayerSettings.Property.Size
+        )
+        self.assertTrue(size_prop.isActive())
+        self.assertIn("1.5000", size_prop.asExpression())
+
+        # 3. Selective ApplyTextStyle: Font + Buffer with clear_data_defined=True
+        src = QgsTextFormat()
+        src_font = QtGui.QFont("Courier", 16)
+        src_font.setBold(True)
+        src.setFont(src_font)
+        src.setFamilies(["Courier"])
+        src.setSize(22.0)
+        src.setColor(QtGui.QColor("#00ff00"))
+        buf = src.buffer()
+        buf.setEnabled(True)
+        buf.setSize(2.5)
+        buf.setColor(QtGui.QColor("#102030"))
+        src.setBuffer(buf)
+
+        self.assertTrue(
+            self.adp.bulk_apply_text_format(
+                self.layer,
+                [mw_uid, tr_uid],
+                src,
+                ("font", "buffer"),
+                clear_data_defined=True,
+            )
+        )
+        updated_mw = self.adp.get_rule_text_format(self.layer, mw_uid)
+        self.assertEqual(updated_mw.font().family(), "Courier")
+        self.assertTrue(updated_mw.buffer().enabled())
+        self.assertAlmostEqual(updated_mw.buffer().size(), 2.5, places=2)
+        # Size & color were NOT selected so mw keeps 18.0 and #aa1122
+        self.assertAlmostEqual(updated_mw.size(), 18.0, places=2)
+        self.assertEqual(updated_mw.color().name(), "#aa1122")
+        # BufferColor override in settings was cleared; untouched Size override stayed
+        mw_after_rule = next(
+            r for r, k, *_ in self.adp._iter_rules(self.layer.labeling().rootRule()) if k == mw_uid
+        )
+        mw_after_pal = mw_after_rule.settings()
+        self.assertFalse(
+            mw_after_pal.dataDefinedProperties().isActive(QgsPalLayerSettings.Property.BufferColor)
+        )
+        self.assertTrue(
+            updated_mw.dataDefinedProperties().isActive(QgsPalLayerSettings.Property.Size)
+        )
+
+        # 4. Dock copy_selected_text_style + ApplyTextStyleDialog copied/Style Manager UI + Sync
+        QgsProject.instance().addMapLayer(self.layer)
+        dock = RuleEditorDockWidget(iface=None)
+        try:
+            dock.show()
+            dock.set_layer(self.layer)
+            self.assertFalse(dock.bulk_section.label_style_container.isHidden())
+            dock.select_uids({mw_uid})
+            self.assertTrue(dock.copy_selected_text_style())
+            dock.bulk_section.combo_font_family.setCurrentFont(QtGui.QFont("Arial"))
+            dock.bulk_section.btn_apply_font.click()
+            self.assertEqual(
+                self.adp.get_rule_text_format(self.layer, mw_uid).font().family(), "Arial"
+            )
+            dock.bulk_section.spin_font_size_factor.setValue(0.5)
+            dock.bulk_section.btn_scale_font_size.click()
+            self.assertAlmostEqual(
+                self.adp.get_rule_text_format(self.layer, mw_uid).size(), 9.0, places=2
+            )
+
+            dlg = ApplyTextStyleDialog(
+                dock,
+                count=2,
+                copied_format=dock._copied_text_format,
+                copied_label=dock._copied_text_style_label,
+                prefer_copied=True,
+            )
+            self.assertTrue(dlg.radio_copied.isChecked())
+            self.assertTrue(dlg.chk_clear_ddp.isChecked())
+            dlg.chk_size.setChecked(True)
+            self.assertEqual(dlg.selected_aspects(), ("font", "size"))
+            dlg_fmt = dlg.selected_format()
+            self.assertIsNotNone(dlg_fmt)
+            self.assertEqual(dlg_fmt.font().family(), "Courier")
+
+            # Verify Style Manager additions stay in sync in ApplyTextStyleDialog's widget
+            style = QgsStyle.defaultStyle()
+            custom_name = "__rbse_test_fmt__"
+            if custom_name in style.textFormatNames():
+                style.removeEntityByName(dlg.style_list.currentEntityType(), custom_name)
+            self.assertTrue(style.addTextFormat(custom_name, src))
+            try:
+                self.assertIn(custom_name, style.textFormatNames())
+                dlg2 = ApplyTextStyleDialog(dock, count=1)
+                self.assertFalse(dlg2.radio_copied.isChecked())
+                dlg2.deleteLater()
+            finally:
+                style.removeEntityByName(dlg.style_list.currentEntityType(), custom_name)
+            dlg.deleteLater()
         finally:
             dock.cleanup()
             dock.deleteLater()

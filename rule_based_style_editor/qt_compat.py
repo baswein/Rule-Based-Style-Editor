@@ -1,6 +1,6 @@
 """PyQt5 / PyQt6 and QGIS 3 / QGIS 4 compatibility helpers."""
 
-from qgis.core import Qgis, QgsApplication, QgsMapLayer, QgsWkbTypes
+from qgis.core import Qgis, QgsApplication, QgsMapLayer, QgsStyle, QgsWkbTypes
 from qgis.PyQt import QtCore, QtGui, QtWidgets, sip
 
 
@@ -119,3 +119,19 @@ def geometry_type_label(geom_type) -> str:
     if code in null_codes:
         return "No Geometry"
     return "Any / Unknown"
+
+
+def style_text_format_entity():
+    """Return the QgsStyle entity enum for Text Formats across QGIS 3 and 4."""
+    style_entity = getattr(QgsStyle, "StyleEntity", None)
+    if style_entity is not None and hasattr(style_entity, "TextFormatEntity"):
+        return style_entity.TextFormatEntity
+    return QgsStyle.TextFormatEntity
+
+
+def font_styles(family: str) -> list[str]:
+    """Return available Qt style names for *family* across PyQt5 and PyQt6."""
+    try:
+        return list(QtGui.QFontDatabase.styles(family))
+    except TypeError:
+        return list(QtGui.QFontDatabase().styles(family))

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from qgis.core import QgsProject, QgsStyle, QgsTextFormat
 from qgis.gui import (
     QgsColorButton,
     QgsDoubleSpinBox,
@@ -9,11 +10,12 @@ from qgis.gui import (
     QgsOpacityWidget,
     QgsScaleRangeWidget,
     QgsSpinBox,
+    QgsStyleItemsListWidget,
 )
 from qgis.PyQt import QtCore, QtGui, QtWidgets
 
 from .presets import PresetManager
-from .qt_compat import DialogCode, Orientation, exec_dialog
+from .qt_compat import DialogCode, Orientation, exec_dialog, style_text_format_entity
 
 
 def _make_filter_line_edit() -> QgsFilterLineEdit:
@@ -547,6 +549,223 @@ class HslColorDialog(QtWidgets.QDialog):
             self._adapter.restore_snapshot(self._layer, self._base_snapshot, iface=self._iface)
             self._preview_applied = False
         super().reject()
+
+
+_TEXT_STYLE_PREFS: dict[str, bool] = {
+    "font": True,
+    "size": True,
+    "color": False,
+    "buffer": False,
+    "effects": False,
+    "clear_ddp": True,
+}
+
+
+def _collect_text_styles() -> list[QgsStyle]:
+    """Return available QGIS Style Manager and project style databases."""
+    styles: list[QgsStyle] = []
+    seen_ids: set[int] = set()
+
+    def _add(style) -> None:
+        if style is None:
+            return
+        sid = id(style)
+        if sid not in seen_ids:
+            seen_ids.add(sid)
+            styles.append(style)
+
+    default_style = QgsStyle.defaultStyle()
+    _add(default_style)
+    project = QgsProject.instance()
+    if project is not None and hasattr(project, "styleSettings"):
+        settings = project.styleSettings()
+        if settings is not None:
+            for st in settings.styles():
+                _add(st)
+    return styles
+
+
+def format_text_summary(fmt: QgsTextFormat | None) -> str:
+    """Return a concise description of *fmt* for UI summaries."""
+    if fmt is None:
+        return "None"
+    family = fmt.font().family() or "Default"
+    size = fmt.size()
+    color_name = fmt.color().name()
+    buf_txt = " · buffer" if fmt.buffer().enabled() else ""
+    return f"{family}, {size:g} · {color_name}{buf_txt}"
+
+
+class ApplyTextStyleDialog(QtWidgets.QDialog):
+    """Select a Style Manager or copied Text Format and choose which aspects to apply."""
+
+    def __init__(
+        self,
+        parent=None,
+        count: int = 0,
+        copied_format: QgsTextFormat | None = None,
+        copied_label: str = "",
+        prefer_copied: bool = False,
+    ) -> None:
+        super().__init__(parent)
+        self._copied_format = QgsTextFormat(copied_format) if copied_format is not None else None
+        self._styles = _collect_text_styles()
+        self.setWindowTitle(f"Apply Text Style ({count} rules)")
+        self.resize(420, 440)
+
+        layout = QtWidgets.QVBoxLayout(self)
+
+        # Source choice
+        source_box = QtWidgets.QGroupBox("Source Text Format")
+        source_layout = QtWidgets.QVBoxLayout(source_box)
+
+        self.radio_style_mgr = QtWidgets.QRadioButton("Style Manager Text Format:")
+        self.radio_copied = QtWidgets.QRadioButton(
+            f"Copied rule style: {copied_label} ({format_text_summary(self._copied_format)})"
+            if self._copied_format is not None and copied_label
+            else (
+                f"Copied rule style ({format_text_summary(self._copied_format)})"
+                if self._copied_format is not None
+                else "Copied rule style (none copied yet)"
+            )
+        )
+        self.radio_copied.setEnabled(self._copied_format is not None)
+        if prefer_copied and self._copied_format is not None:
+            self.radio_copied.setChecked(True)
+        else:
+            self.radio_style_mgr.setChecked(True)
+
+        source_layout.addWidget(self.radio_style_mgr)
+
+        db_row = QtWidgets.QHBoxLayout()
+        db_row.setContentsMargins(18, 0, 0, 0)
+        self.lbl_style_db = QtWidgets.QLabel("Style DB:")
+        self.combo_style_db = QtWidgets.QComboBox()
+        for idx, st in enumerate(self._styles):
+            label = st.name() or ("Default Style" if idx == 0 else f"Style {idx + 1}")
+            self.combo_style_db.addItem(label, idx)
+        db_row.addWidget(self.lbl_style_db)
+        db_row.addWidget(self.combo_style_db, 1)
+        show_db_picker = len(self._styles) > 1
+        self.lbl_style_db.setVisible(show_db_picker)
+        self.combo_style_db.setVisible(show_db_picker)
+        source_layout.addLayout(db_row)
+
+        self.style_list = QgsStyleItemsListWidget(self)
+        if self._styles:
+            self.style_list.setStyle(self._styles[0])
+        self.style_list.setEntityType(style_text_format_entity())
+        source_layout.addWidget(self.style_list, 1)
+        source_layout.addWidget(self.radio_copied)
+        layout.addWidget(source_box, 1)
+
+        # Aspects to copy/apply (Pattern 2)
+        aspect_box = QtWidgets.QGroupBox("Aspects to Apply")
+        aspect_layout = QtWidgets.QGridLayout(aspect_box)
+        self.chk_font = QtWidgets.QCheckBox("Font (family, style, spacing)")
+        self.chk_size = QtWidgets.QCheckBox("Size && units")
+        self.chk_color = QtWidgets.QCheckBox("Color && opacity")
+        self.chk_buffer = QtWidgets.QCheckBox("Buffer")
+        self.chk_effects = QtWidgets.QCheckBox("Shadow, background && mask")
+        self.chk_clear_ddp = QtWidgets.QCheckBox("Clear conflicting data-defined overrides")
+
+        self.chk_font.setChecked(_TEXT_STYLE_PREFS["font"])
+        self.chk_size.setChecked(_TEXT_STYLE_PREFS["size"])
+        self.chk_color.setChecked(_TEXT_STYLE_PREFS["color"])
+        self.chk_buffer.setChecked(_TEXT_STYLE_PREFS["buffer"])
+        self.chk_effects.setChecked(_TEXT_STYLE_PREFS["effects"])
+        self.chk_clear_ddp.setChecked(_TEXT_STYLE_PREFS["clear_ddp"])
+
+        aspect_layout.addWidget(self.chk_font, 0, 0)
+        aspect_layout.addWidget(self.chk_size, 0, 1)
+        aspect_layout.addWidget(self.chk_color, 1, 0)
+        aspect_layout.addWidget(self.chk_buffer, 1, 1)
+        aspect_layout.addWidget(self.chk_effects, 2, 0, 1, 2)
+        aspect_layout.addWidget(self.chk_clear_ddp, 3, 0, 1, 2)
+        layout.addWidget(aspect_box)
+
+        self.buttons = QtWidgets.QDialogButtonBox(
+            QtWidgets.QDialogButtonBox.StandardButton.Ok
+            | QtWidgets.QDialogButtonBox.StandardButton.Cancel
+        )
+        self.buttons.accepted.connect(self.accept)
+        self.buttons.rejected.connect(self.reject)
+        layout.addWidget(self.buttons)
+
+        self.combo_style_db.currentIndexChanged.connect(self._on_style_db_changed)
+        self.radio_style_mgr.toggled.connect(self._sync_state)
+        self.radio_copied.toggled.connect(self._sync_state)
+        self.style_list.selectionChanged.connect(self._sync_state)
+        for chk in (
+            self.chk_font,
+            self.chk_size,
+            self.chk_color,
+            self.chk_buffer,
+            self.chk_effects,
+        ):
+            chk.toggled.connect(self._sync_state)
+        self._sync_state()
+
+    def _current_style(self) -> QgsStyle | None:
+        if not self._styles:
+            return None
+        idx = self.combo_style_db.currentData()
+        if idx is None or not (0 <= int(idx) < len(self._styles)):
+            return self._styles[0]
+        return self._styles[int(idx)]
+
+    def _on_style_db_changed(self) -> None:
+        style = self._current_style()
+        if style is not None:
+            self.style_list.setStyle(style)
+        self._sync_state()
+
+    def _sync_state(self) -> None:
+        use_mgr = self.radio_style_mgr.isChecked()
+        self.style_list.setEnabled(use_mgr)
+        self.combo_style_db.setEnabled(use_mgr)
+        has_source = (
+            bool(self.style_list.currentItemName()) if use_mgr else self._copied_format is not None
+        )
+        has_aspects = bool(self.selected_aspects())
+        ok_btn = self.buttons.button(QtWidgets.QDialogButtonBox.StandardButton.Ok)
+        if ok_btn is not None:
+            ok_btn.setEnabled(has_source and has_aspects)
+
+    def selected_aspects(self) -> tuple[str, ...]:
+        aspects: list[str] = []
+        if self.chk_font.isChecked():
+            aspects.append("font")
+        if self.chk_size.isChecked():
+            aspects.append("size")
+        if self.chk_color.isChecked():
+            aspects.append("color")
+        if self.chk_buffer.isChecked():
+            aspects.append("buffer")
+        if self.chk_effects.isChecked():
+            aspects.append("effects")
+        return tuple(aspects)
+
+    def clear_data_defined(self) -> bool:
+        return self.chk_clear_ddp.isChecked()
+
+    def selected_format(self) -> QgsTextFormat | None:
+        if self.radio_copied.isChecked():
+            return QgsTextFormat(self._copied_format) if self._copied_format is not None else None
+        style = self._current_style()
+        name = self.style_list.currentItemName()
+        if style is None or not name:
+            return None
+        return style.textFormat(name)
+
+    def accept(self) -> None:
+        _TEXT_STYLE_PREFS["font"] = self.chk_font.isChecked()
+        _TEXT_STYLE_PREFS["size"] = self.chk_size.isChecked()
+        _TEXT_STYLE_PREFS["color"] = self.chk_color.isChecked()
+        _TEXT_STYLE_PREFS["buffer"] = self.chk_buffer.isChecked()
+        _TEXT_STYLE_PREFS["effects"] = self.chk_effects.isChecked()
+        _TEXT_STYLE_PREFS["clear_ddp"] = self.chk_clear_ddp.isChecked()
+        super().accept()
 
 
 def prompt_sublayer_name(parent, existing_sublayers) -> str | None:

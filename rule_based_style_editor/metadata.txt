@@ -8,7 +8,7 @@ version=0.1.2
 author=Sebastian Gutwein
 email=15817745+baswein@users.noreply.github.com
 license=GPL-2.0-or-later
-about=A dockable panel providing Layers-panel-style visibility controls (Show/Hide/Isolate/Invert/Layer States/Undo), native Symbol and Text Format editors, canvas Inspect matching, and inline bulk editing (zoom/scale ranges, opacity, HSL color adjustments with data-defined expression support, stroke width, label buffers, filter expressions, and sub-layer grouping) for OSM Vector Tile layers and Rule-Based Vector symbology and labeling layers.
+about=A dockable panel providing Layers-panel-style visibility controls (Show/Hide/Isolate/Invert/Layer States/Undo), native Symbol and Text Format editors, canvas Inspect matching, and inline bulk editing (zoom/scale ranges, opacity, HSL color adjustments with data-defined expression support, stroke width, label buffers, font family, font size scaling, selective Style Manager/copied Text Format application, filter expressions, and sub-layer grouping) for OSM Vector Tile layers and Rule-Based Vector symbology and labeling layers.
 tracker=https://github.com/baswein/Rule-Based-Style-Editor/issues
 repository=https://github.com/baswein/Rule-Based-Style-Editor
 homepage=https://github.com/baswein/Rule-Based-Style-Editor
@@ -19,6 +19,7 @@ experimental=False
 deprecated=False
 changelog=0.1.2
     - Add Rule-Based Vector Labeling (QgsRuleBasedLabeling) support
+    - Add bulk label font family, size scaling, and selective Style Manager / copied Text Format application with override clearing
     - Fix Qt lifecycle cleanup guards and defer dock loading until visible
     - Preserve tree scroll position on rebuilds and switch to native QGIS widgets
     - Split control bars into compact narrow-dock rows

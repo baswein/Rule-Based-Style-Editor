@@ -167,6 +167,53 @@ class BulkEditSection(QtWidgets.QWidget):
         width_row.addWidget(self.btn_scale_width)
         width_row.addStretch(1)
         layout.addLayout(width_row)
+
+        # Quick Font, Size scaling, and Copy / Apply Text Style rows (Labeling modes)
+        self.label_style_container = QtWidgets.QWidget()
+        ls_vbox = QtWidgets.QVBoxLayout(self.label_style_container)
+        ls_vbox.setContentsMargins(0, 0, 0, 0)
+        ls_vbox.setSpacing(4)
+
+        font_row = QtWidgets.QHBoxLayout()
+        font_row.setContentsMargins(0, 0, 0, 0)
+        font_row.setSpacing(4)
+        self.combo_font_family = QtWidgets.QFontComboBox()
+        self.combo_font_family.setSizeAdjustPolicy(
+            QtWidgets.QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
+        )
+        self.combo_font_family.setMinimumContentsLength(10)
+        self.btn_apply_font = QtWidgets.QPushButton("Set Font")
+        self.btn_apply_font.clicked.connect(self._apply_font_family)
+        font_row.addWidget(self.combo_font_family, 1)
+        font_row.addWidget(self.btn_apply_font)
+        ls_vbox.addLayout(font_row)
+
+        text_row = QtWidgets.QHBoxLayout()
+        text_row.setContentsMargins(0, 0, 0, 0)
+        text_row.setSpacing(4)
+        self.spin_font_size_factor = QgsDoubleSpinBox()
+        self.spin_font_size_factor.setShowClearButton(False)
+        self.spin_font_size_factor.setRange(0.1, 10.0)
+        self.spin_font_size_factor.setSingleStep(0.1)
+        self.spin_font_size_factor.setValue(1.0)
+        self.spin_font_size_factor.setPrefix("Size ×")
+        self.btn_scale_font_size = QtWidgets.QPushButton("Scale Size")
+        self.btn_scale_font_size.clicked.connect(self._apply_font_size_scale)
+        self.btn_copy_text_style = QtWidgets.QPushButton("Copy Style")
+        self.btn_copy_text_style.setToolTip(
+            "Copy text format from the first selected rule for Apply Text Style..."
+        )
+        self.btn_copy_text_style.clicked.connect(self._panel.copy_selected_text_style)
+        self.btn_apply_text_style = QtWidgets.QPushButton("Apply Text Style...")
+        self.btn_apply_text_style.clicked.connect(self._panel.open_text_style_dialog)
+        text_row.addWidget(self.spin_font_size_factor)
+        text_row.addWidget(self.btn_scale_font_size)
+        text_row.addWidget(self.btn_copy_text_style)
+        text_row.addWidget(self.btn_apply_text_style)
+        text_row.addStretch(1)
+        ls_vbox.addLayout(text_row)
+
+        layout.addWidget(self.label_style_container)
         return page
 
     def _build_hsl_tab(self) -> QtWidgets.QWidget:
@@ -385,6 +432,8 @@ class BulkEditSection(QtWidgets.QWidget):
         self.btn_scale_width.setVisible(adapter.supports_width_edit)
         self.btn_buffer_on.setVisible(adapter.supports_label_buffer)
         self.btn_buffer_off.setVisible(adapter.supports_label_buffer)
+        self.label_style_container.setVisible(adapter.is_labeling)
+        self.btn_copy_text_style.setEnabled(adapter.is_labeling and sel_count > 0)
 
         style_icon = (
             "propertyicons/labels.svg" if adapter.is_labeling else "propertyicons/symbology.svg"
@@ -506,6 +555,30 @@ class BulkEditSection(QtWidgets.QWidget):
             return
         self._panel._run_mutation(
             lambda: adp.bulk_set_label_buffer(lyr, uids, enabled, iface=self._panel._iface)
+        )
+
+    def _apply_font_family(self) -> None:
+        adp = self._panel._adapter
+        lyr = self._panel._current_layer
+        uids = self._panel._target_uids_or_filtered()
+        family = self.combo_font_family.currentFont().family()
+        if adp is None or not adp.is_labeling or not is_layer_alive(lyr) or not uids or not family:
+            return
+        self._panel._run_mutation(
+            lambda: adp.bulk_set_label_font(
+                lyr, uids, family, clear_data_defined=True, iface=self._panel._iface
+            )
+        )
+
+    def _apply_font_size_scale(self) -> None:
+        adp = self._panel._adapter
+        lyr = self._panel._current_layer
+        uids = self._panel._target_uids_or_filtered()
+        factor = self.spin_font_size_factor.value()
+        if adp is None or not adp.is_labeling or not is_layer_alive(lyr) or not uids:
+            return
+        self._panel._run_mutation(
+            lambda: adp.bulk_scale_label_size(lyr, uids, factor, iface=self._panel._iface)
         )
 
     # --------------------------------------------------------------- HSL Live
