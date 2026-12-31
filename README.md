@@ -5,24 +5,24 @@ A standalone dockable QGIS panel for **bulk visibility management** and **batch 
 - **Vector Tile Labeling** (`QgsVectorTileBasicLabeling`)
 - **Rule-Based Vector Symbology** (`QgsRuleBasedRenderer`)
 
-Compatible with both **QGIS 3.x (PyQt5)** and **QGIS 4.x (PyQt6)**.
+Compatible with both **QGIS 3.28+ (PyQt5)** and **QGIS 4.x (PyQt6)**.
 
 ## Features
 
 - **Layers-Panel-Style Visibility & Layer States**:
-  - Multi-select (`Shift` / `Ctrl` / `Cmd`) and click a checkbox to toggle **all selected rules** together
-  - Unified **Visibility** dropdown containing **Show Selected**, **Hide Selected**, **Toggle Selected**, **Show Only Selected (Isolate)**, **Show All**, **Hide All**, **Invert Visibility**, and **Layer States** (save, apply, overwrite, rename, delete — persisted in `.qgz` project files)
-  - **Group by Sub-layer** for vector tiles with tri-state parent checkboxes (`water`, `transportation`, `building`, etc.)
-  - **Undo / Redo** stack for all edits
+  - Multi-select (`Shift` / `Ctrl` / `Cmd`) and click a checkbox to toggle **all selected rules** together.
+  - **Visibility** dropdown with **Show Selected**, **Hide Selected**, **Toggle Selected**, **Show Only Selected (Isolate)**, **Show All (Filtered)**, **Hide All (Filtered)**, **Invert Visibility (Filtered)**, and **Layer States** (save, apply, overwrite, rename, delete — persisted in `.qgz` project files).
+  - **Group** toggle for vector tiles to group rules by sub-layer with tri-state parent checkboxes (`water`, `transportation`, `building`, etc.).
+  - **Undo / Redo** stack for all edits.
 - **Native Symbol & Label Editor Stack**:
-  - Click a rule's symbol icon, double-click a rule, or choose **Edit Symbol / Label...** to open QGIS's built-in Symbol Selector or Text Format editor with `<` back-arrow navigation
+  - Click a rule's symbol icon, double-click a rule, or right-click → **Edit Symbol / Label...** to open QGIS's built-in Symbol Selector or Text Format editor with `<` back-arrow navigation.
 - **Canvas Inspect & Filtering**:
-  - **Inspect** map tool: click features on the map canvas to identify matching rules across sub-layers, geometry types, zoom/scale bounds, and filter expressions
-  - Live search (`QgsFilterLineEdit`) plus filters for sub-layer, geometry type, enabled/disabled state, and **Active at View**
-- **Inline Bulk Editing** (collapsible section below the rule tree):
-  - **Style & Zoom**: batch-set or shift vector tile `minZoom`/`maxZoom`, set rule-based scale ranges (`QgsScaleRangeWidget`), set opacity (`QgsOpacityWidget`), pick explicit colors (`QgsColorButton`), scale stroke/marker width, or toggle label buffers
-  - **Color / HSL**: live-preview Hue, Saturation, and Lightness sliders (plus **Muted**, **Dark**, **Grayscale** presets) that transform both static/stroke colors and active data-defined color expressions
-  - **Rules & Filters**: literal or regex find-and-replace across filters, bulk rename, assign sub-layer, duplicate, reorder, and bulk delete
+  - **Inspect** map tool: click features on the map canvas to identify and filter matching rules across sub-layers, geometry types, zoom/scale bounds, and filter expressions.
+  - Live search plus filters for sub-layer, geometry type, enabled/disabled state, and **Active at View**.
+- **Inline Bulk Editing** (collapsible **Bulk Edit** section below the rule tree):
+  - **Style & Zoom**: batch-set or shift vector tile `minZoom`/`maxZoom`, set rule-based scale ranges, set opacity, pick explicit colors, scale stroke/marker width, or toggle label buffers.
+  - **Color / HSL**: live-preview Hue, Saturation, and Lightness sliders (plus **Muted**, **Dark**, **Grayscale** presets) that transform both static/stroke colors and active data-defined color expressions.
+  - **Rules & Filters**: literal or regex find-and-replace across filters, bulk rename, assign sub-layer, duplicate, reorder, and bulk delete.
 
 ## Installation
 
@@ -36,11 +36,13 @@ Then restart QGIS and enable **Rule Based Style Editor** under **Plugins → Man
 
 ## Development & Testing
 
-Run lint checks, package the plugin ZIP, and execute the headless test suites via [Makefile](Makefile):
-
 ```bash
 make lint
 make package
 make test       # QGIS 4 (override QGIS4_PYTHON=/path/to/python if needed)
 make test-qgis3 # QGIS 3.44 (override QGIS3_HOME / QGIS3_PYTHON if needed)
 ```
+
+## License
+
+GNU General Public License v2.0 or later — see [LICENSE](LICENSE).
