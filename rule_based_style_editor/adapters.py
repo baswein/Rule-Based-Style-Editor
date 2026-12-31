@@ -21,10 +21,12 @@ from qgis.core import (
     QgsPalLayerSettings,
     QgsProperty,
     QgsPropertyCollection,
+    QgsRuleBasedLabeling,
     QgsRuleBasedRenderer,
     QgsSymbol,
     QgsSymbolLayer,
     QgsSymbolLayerUtils,
+    QgsTextFormat,
     QgsVectorTileBasicLabeling,
     QgsVectorTileBasicRenderer,
     QgsVectorTileUtils,
@@ -493,6 +495,7 @@ class BaseRuleAdapter:
     uses_zoom_levels: bool = False
     supports_width_edit: bool = True
     supports_label_buffer: bool = False
+    is_labeling: bool = False
 
     def is_supported(self, layer) -> bool:
         raise NotImplementedError
@@ -1131,6 +1134,57 @@ class VectorTileSymbologyAdapter(_BaseVectorTileAdapter):
         return self._mutate_styles(layer, [uid], _mut, iface=iface)
 
 
+def _mutate_label_opacity(settings: QgsPalLayerSettings, opacity: float) -> QgsPalLayerSettings:
+    """Return a copy of *settings* with text format opacity set to *opacity*."""
+    out = QgsPalLayerSettings(settings)
+    fmt = out.format()
+    fmt.setOpacity(opacity)
+    out.setFormat(fmt)
+    return out
+
+
+def _mutate_label_color(
+    settings: QgsPalLayerSettings, spec: dict[str, Any]
+) -> QgsPalLayerSettings | None:
+    """Return a copy of *settings* with text/buffer colors and overrides transformed."""
+    color_fn = _color_fn_from_spec(spec)
+    if color_fn is None:
+        return None
+    out = QgsPalLayerSettings(settings)
+    fmt = out.format()
+    fmt.setColor(color_fn(fmt.color()))
+    if spec.get("kind") != "set":
+        buf = fmt.buffer()
+        if buf.enabled():
+            buf.setColor(color_fn(buf.color()))
+            fmt.setBuffer(buf)
+
+    fddp = fmt.dataDefinedProperties()
+    if _transform_property_collection(fddp, _PAL_COLOR_PROPERTIES, spec):
+        fmt.setDataDefinedProperties(fddp)
+    out.setFormat(fmt)
+
+    sddp = out.dataDefinedProperties()
+    if _transform_property_collection(sddp, _PAL_COLOR_PROPERTIES, spec):
+        out.setDataDefinedProperties(sddp)
+    return out
+
+
+def _mutate_label_buffer(
+    settings: QgsPalLayerSettings, enabled: bool
+) -> tuple[QgsPalLayerSettings, bool]:
+    """Return (updated_settings, changed) after toggling text buffer visibility."""
+    out = QgsPalLayerSettings(settings)
+    fmt = out.format()
+    buf = fmt.buffer()
+    if bool(buf.enabled()) == bool(enabled):
+        return out, False
+    buf.setEnabled(bool(enabled))
+    fmt.setBuffer(buf)
+    out.setFormat(fmt)
+    return out, True
+
+
 class VectorTileLabelingAdapter(_BaseVectorTileAdapter):
     """Adapter for QgsVectorTileBasicLabeling rules."""
 
@@ -1138,6 +1192,7 @@ class VectorTileLabelingAdapter(_BaseVectorTileAdapter):
     mode_label = "Tile Labels"
     supports_width_edit = False
     supports_label_buffer = True
+    is_labeling = True
 
     def is_supported(self, layer) -> bool:
         return is_vector_tile_layer(layer) and isinstance(
@@ -1162,51 +1217,24 @@ class VectorTileLabelingAdapter(_BaseVectorTileAdapter):
         return _label_summary(settings), _label_icon(settings)
 
     def _mutate_style_opacity(self, style, opacity: float) -> bool:
-        settings = style.labelSettings()
-        fmt = settings.format()
-        fmt.setOpacity(opacity)
-        settings.setFormat(fmt)
-        style.setLabelSettings(settings)
+        style.setLabelSettings(_mutate_label_opacity(style.labelSettings(), opacity))
         return True
 
     def _mutate_style_color(self, style, spec: dict[str, Any]) -> bool:
-        color_fn = _color_fn_from_spec(spec)
-        if color_fn is None:
+        updated = _mutate_label_color(style.labelSettings(), spec)
+        if updated is None:
             return False
-        settings = style.labelSettings()
-        fmt = settings.format()
-        fmt.setColor(color_fn(fmt.color()))
-        if spec.get("kind") != "set":
-            buf = fmt.buffer()
-            if buf.enabled():
-                buf.setColor(color_fn(buf.color()))
-                fmt.setBuffer(buf)
-
-        fddp = fmt.dataDefinedProperties()
-        if _transform_property_collection(fddp, _PAL_COLOR_PROPERTIES, spec):
-            fmt.setDataDefinedProperties(fddp)
-        settings.setFormat(fmt)
-
-        sddp = settings.dataDefinedProperties()
-        if _transform_property_collection(sddp, _PAL_COLOR_PROPERTIES, spec):
-            settings.setDataDefinedProperties(sddp)
-
-        style.setLabelSettings(settings)
+        style.setLabelSettings(updated)
         return True
 
     def bulk_set_label_buffer(self, layer, uids: Iterable[str], enabled: bool, iface=None) -> bool:
         """Toggle text buffer on selected vector tile labeling rules."""
 
         def _mut(_idx, style):
-            settings = style.labelSettings()
-            fmt = settings.format()
-            buf = fmt.buffer()
-            if bool(buf.enabled()) == bool(enabled):
+            updated, changed = _mutate_label_buffer(style.labelSettings(), enabled)
+            if not changed:
                 return False
-            buf.setEnabled(bool(enabled))
-            fmt.setBuffer(buf)
-            settings.setFormat(fmt)
-            style.setLabelSettings(settings)
+            style.setLabelSettings(updated)
             return True
 
         return self._mutate_styles(layer, uids, _mut, iface=iface)
@@ -1234,45 +1262,89 @@ class VectorTileLabelingAdapter(_BaseVectorTileAdapter):
         return self._mutate_styles(layer, [uid], _mut, iface=iface)
 
 
-class RuleBasedVectorAdapter(BaseRuleAdapter):
-    """Adapter for hierarchical QgsRuleBasedRenderer on vector layers."""
+class _BaseRuleBasedVectorAdapter(BaseRuleAdapter):
+    """Shared hierarchical rule tree adapter for vector symbology and labeling."""
 
-    mode_id = "vector_rules"
-    mode_label = "Rule-Based Symbology"
     supports_hierarchy = True
     supports_sublayers = False
     uses_zoom_levels = False
-    supports_width_edit = True
 
-    def is_supported(self, layer) -> bool:
-        return is_vector_layer(layer) and isinstance(layer.renderer(), QgsRuleBasedRenderer)
+    def _get_container(self, layer):
+        raise NotImplementedError
+
+    def _set_container(self, layer, container) -> None:
+        raise NotImplementedError
 
     @staticmethod
-    def _ensure_rule_keys(root: QgsRuleBasedRenderer.Rule) -> None:
+    def _rule_name(rule) -> str:
+        raise NotImplementedError
+
+    @staticmethod
+    def _set_rule_name(rule, name: str) -> None:
+        raise NotImplementedError
+
+    @staticmethod
+    def _is_scale_ok(rule, scale: float) -> bool:
+        if hasattr(rule, "isScaleOK"):
+            return bool(rule.isScaleOK(scale))
+        min_s = float(rule.minimumScale())
+        max_s = float(rule.maximumScale())
+        return (min_s <= 0.0 or scale <= min_s) and (max_s <= 0.0 or scale >= max_s)
+
+    @classmethod
+    def _ensure_rule_keys(cls, root) -> None:
         """Ensure every rule node in *root* has a non-empty ruleKey."""
+        import uuid
+
         for child in root.children():
             if not child.ruleKey():
-                import uuid
-
                 child.setRuleKey(f"{{{uuid.uuid4()}}}")
-            RuleBasedVectorAdapter._ensure_rule_keys(child)
+            cls._ensure_rule_keys(child)
 
-    @staticmethod
-    def _iter_rules(root: QgsRuleBasedRenderer.Rule, parent_uid=None, depth=0):
+    @classmethod
+    def _assign_fresh_keys(cls, rule) -> None:
+        """Assign fresh UUID keys to *rule* and all of its descendants."""
+        import uuid
+
+        rule.setRuleKey(f"{{{uuid.uuid4()}}}")
+        for child in rule.children():
+            cls._assign_fresh_keys(child)
+
+    @classmethod
+    def _clone_rule_preserving_keys(cls, rule):
+        """Clone *rule* and preserve ruleKey() values recursively on the subtree."""
+        orig_keys = [rule.ruleKey()] + [d.ruleKey() for d in cls._iter_descendants(rule)]
+        cloned = rule.clone()
+        cloned_nodes = [cloned] + list(cls._iter_descendants(cloned))
+        for node, key in zip(cloned_nodes, orig_keys):
+            if key:
+                node.setRuleKey(key)
+        return cloned
+
+    @classmethod
+    def _iter_descendants(cls, rule):
+        for child in rule.children():
+            yield child
+            yield from cls._iter_descendants(child)
+
+    @classmethod
+    def _iter_rules(cls, root, parent_uid=None, depth=0):
         for idx, child in enumerate(root.children()):
             key = child.ruleKey()
             yield child, key, parent_uid, idx, depth
-            yield from RuleBasedVectorAdapter._iter_rules(child, key, depth + 1)
+            yield from cls._iter_rules(child, key, depth + 1)
 
-    @staticmethod
-    def _rule_name(rule: QgsRuleBasedRenderer.Rule) -> str:
-        if rule.label():
-            return rule.label()
-        if rule.description():
-            return rule.description()
-        if rule.isElse():
-            return "ELSE"
-        return rule.filterExpression() or "Rule"
+    def _build_record(
+        self,
+        layer,
+        rule,
+        key: str,
+        parent_uid: str | None,
+        idx: int,
+        depth: int,
+        current_scale: float | None,
+    ) -> RuleRecord:
+        raise NotImplementedError
 
     def load_rules(
         self,
@@ -1280,78 +1352,45 @@ class RuleBasedVectorAdapter(BaseRuleAdapter):
         current_zoom: int | None = None,
         current_scale: float | None = None,
     ) -> list[RuleRecord]:
-        if not self.is_supported(layer):
+        container = self._get_container(layer)
+        if container is None:
             return []
-        renderer = layer.renderer()
-        root = renderer.rootRule()
+        root = container.rootRule()
         self._ensure_rule_keys(root)
-        records: list[RuleRecord] = []
-        for rule, key, parent_uid, idx, depth in self._iter_rules(root):
-            sym = rule.symbol()
-            geom_code = -1
-            if sym is not None:
-                geom_code = normalize_geometry_type(sym.type())
-            active_view = None
-            if current_scale is not None and current_scale > 0:
-                active_view = bool(rule.active() and rule.isScaleOK(float(current_scale)))
-            records.append(
-                RuleRecord(
-                    uid=key,
-                    parent_uid=parent_uid,
-                    index=idx,
-                    name=self._rule_name(rule),
-                    sublayer="",
-                    geometry_type=geom_code,
-                    geometry_label=(geometry_type_label(geom_code) if sym is not None else "Group"),
-                    filter_expr="ELSE" if rule.isElse() else (rule.filterExpression() or ""),
-                    enabled=bool(rule.active()),
-                    min_scale=float(rule.minimumScale()),
-                    max_scale=float(rule.maximumScale()),
-                    is_else=bool(rule.isElse()),
-                    depth=depth,
-                    has_children=len(rule.children()) > 0,
-                    is_active_at_view=active_view,
-                    symbol_summary=_symbol_summary(sym),
-                    preview_icon=_symbol_icon(sym),
-                    preset_signature=f"rb|{key}|{self._rule_name(rule)}",
-                )
-            )
-        return records
+        return [
+            self._build_record(layer, rule, key, parent_uid, idx, depth, current_scale)
+            for rule, key, parent_uid, idx, depth in self._iter_rules(root)
+        ]
 
     def capture_snapshot(self, layer):
-        if not self.is_supported(layer):
+        container = self._get_container(layer)
+        if container is None:
             return None
-        return layer.renderer().clone()
+        return container.clone()
 
     def restore_snapshot(self, layer, snapshot, iface=None) -> None:
         if layer is None or snapshot is None:
             return
-        layer.setRenderer(snapshot.clone())
+        self._set_container(layer, snapshot.clone())
         refresh_layer_ui(layer, iface)
 
-    def _mutate_renderer(
+    def _mutate_container(
         self,
         layer,
-        mutator: Callable[[QgsRuleBasedRenderer.Rule], bool],
+        mutator: Callable[[Any], bool],
         iface=None,
     ) -> bool:
-        if not self.is_supported(layer):
+        container = self._get_container(layer)
+        if container is None:
             return False
-        cloned = layer.renderer().clone()
+        cloned = container.clone()
         root = cloned.rootRule()
         self._ensure_rule_keys(root)
         if not mutator(root):
             return False
-        layer.setRenderer(cloned)
+        self._set_container(layer, cloned)
         refresh_layer_ui(layer, iface)
         return True
-
-    @staticmethod
-    def _activate_ancestors(rule: QgsRuleBasedRenderer.Rule) -> None:
-        parent = rule.parent()
-        while parent is not None and parent.parent() is not None:
-            parent.setActive(True)
-            parent = parent.parent()
 
     def set_enabled(self, layer, uids: Iterable[str], enabled: bool, iface=None) -> bool:
         target = set(uids)
@@ -1373,15 +1412,14 @@ class RuleBasedVectorAdapter(BaseRuleAdapter):
                         parent = parent.parent()
             return changed
 
-        return self._mutate_renderer(layer, _mut, iface=iface)
+        return self._mutate_container(layer, _mut, iface=iface)
 
     def isolate(self, layer, uids: Iterable[str], iface=None) -> bool:
         target = set(uids)
 
         def _mut(root):
-            # Determine which rules must remain active: target rules + their ancestors.
             keep_active = set()
-            rule_map: dict[str, QgsRuleBasedRenderer.Rule] = {}
+            rule_map: dict[str, Any] = {}
             for rule, key, *_ in self._iter_rules(root):
                 rule_map[key] = rule
             for key in target:
@@ -1402,7 +1440,7 @@ class RuleBasedVectorAdapter(BaseRuleAdapter):
                     changed = True
             return changed
 
-        return self._mutate_renderer(layer, _mut, iface=iface)
+        return self._mutate_container(layer, _mut, iface=iface)
 
     def invert_visibility(
         self, layer, scoped_uids: Iterable[str] | None = None, iface=None
@@ -1417,7 +1455,7 @@ class RuleBasedVectorAdapter(BaseRuleAdapter):
                     changed = True
             return changed
 
-        return self._mutate_renderer(layer, _mut, iface=iface)
+        return self._mutate_container(layer, _mut, iface=iface)
 
     def set_all_enabled(
         self, layer, enabled: bool, scoped_uids: Iterable[str] | None = None, iface=None
@@ -1432,7 +1470,7 @@ class RuleBasedVectorAdapter(BaseRuleAdapter):
                     changed = True
             return changed
 
-        return self._mutate_renderer(layer, _mut, iface=iface)
+        return self._mutate_container(layer, _mut, iface=iface)
 
     def bulk_set_scale_range(
         self,
@@ -1457,7 +1495,255 @@ class RuleBasedVectorAdapter(BaseRuleAdapter):
                     changed = True
             return changed
 
-        return self._mutate_renderer(layer, _mut, iface=iface)
+        return self._mutate_container(layer, _mut, iface=iface)
+
+    def match_inspected(
+        self,
+        layer,
+        inspected_features: Sequence[InspectedFeature],
+        current_zoom: int | None = None,
+        current_scale: float | None = None,
+    ) -> set[str]:
+        container = self._get_container(layer)
+        if container is None or not inspected_features:
+            return set()
+        root = container.rootRule()
+        self._ensure_rule_keys(root)
+        matched: set[str] = set()
+
+        def _walk_for_feature(parent_rule, feat: InspectedFeature) -> bool:
+            any_sibling_matched = False
+            for child in parent_rule.children():
+                if current_scale is not None and current_scale > 0:
+                    if not self._is_scale_ok(child, float(current_scale)):
+                        continue
+                if child.isElse():
+                    if any_sibling_matched:
+                        continue
+                    ok = True
+                else:
+                    ok = _evaluate_filter(child.filterExpression(), feat, layer)
+                if ok:
+                    any_sibling_matched = True
+                    matched.add(child.ruleKey())
+                    _walk_for_feature(child, feat)
+            return any_sibling_matched
+
+        for feat in inspected_features:
+            _walk_for_feature(root, feat)
+        return matched
+
+    def bulk_replace_filter(
+        self,
+        layer,
+        uids: Iterable[str],
+        find_text: str,
+        replace_text: str,
+        use_regex: bool = False,
+        iface=None,
+    ) -> bool:
+        if not find_text:
+            return False
+        target = set(uids)
+
+        def _mut(root):
+            changed = False
+            for rule, key, *_ in self._iter_rules(root):
+                if key not in target or rule.isElse():
+                    continue
+                old = rule.filterExpression() or ""
+                new = _replace_text(old, find_text, replace_text, use_regex)
+                if new != old:
+                    rule.setFilterExpression(new)
+                    changed = True
+            return changed
+
+        return self._mutate_container(layer, _mut, iface=iface)
+
+    def bulk_rename(
+        self,
+        layer,
+        uids: Iterable[str],
+        prefix: str = "",
+        suffix: str = "",
+        find_text: str = "",
+        replace_text: str = "",
+        iface=None,
+    ) -> bool:
+        target = set(uids)
+
+        def _mut(root):
+            changed = False
+            for rule, key, *_ in self._iter_rules(root):
+                if key not in target:
+                    continue
+                old = (
+                    self._rule_name(rule)
+                    if hasattr(rule, "label") and not rule.label()
+                    else (rule.label() if hasattr(rule, "label") else (rule.description() or ""))
+                )
+                new = _rename_text(old, prefix, suffix, find_text, replace_text)
+                if new != old:
+                    self._set_rule_name(rule, new)
+                    changed = True
+            return changed
+
+        return self._mutate_container(layer, _mut, iface=iface)
+
+    def bulk_duplicate(self, layer, uids: Iterable[str], iface=None) -> list[str]:
+        target = set(uids)
+        new_keys: list[str] = []
+
+        def _mut(root):
+            changed = False
+
+            def _walk(parent_rule):
+                nonlocal changed
+                children = list(parent_rule.children())
+                offset = 0
+                for idx, child in enumerate(children):
+                    _walk(child)
+                    if child.ruleKey() in target:
+                        dup = child.clone()
+                        self._assign_fresh_keys(dup)
+                        dup_key = dup.ruleKey()
+                        self._set_rule_name(dup, f"{self._rule_name(child)} (copy)")
+                        parent_rule.insertChild(idx + 1 + offset, dup)
+                        offset += 1
+                        new_keys.append(dup_key)
+                        changed = True
+
+            _walk(root)
+            return changed
+
+        self._mutate_container(layer, _mut, iface=iface)
+        return new_keys
+
+    def bulk_delete(self, layer, uids: Iterable[str], iface=None) -> bool:
+        target = set(uids)
+
+        def _mut(root):
+            changed = False
+
+            def _walk(parent_rule):
+                nonlocal changed
+                for idx in range(len(parent_rule.children()) - 1, -1, -1):
+                    child = parent_rule.children()[idx]
+                    if child.ruleKey() in target:
+                        parent_rule.removeChildAt(idx)
+                        changed = True
+                    else:
+                        _walk(child)
+
+            _walk(root)
+            return changed
+
+        return self._mutate_container(layer, _mut, iface=iface)
+
+    def move_rules(self, layer, uids: Iterable[str], direction: str, iface=None) -> list[str]:
+        target = set(uids)
+
+        def _mut(root):
+            changed = False
+
+            def _walk(parent_rule):
+                nonlocal changed
+                children = list(parent_rule.children())
+                for child in children:
+                    _walk(child)
+                sel_indices = [i for i, c in enumerate(children) if c.ruleKey() in target]
+                if not sel_indices:
+                    return
+                order, _ = _reorder_indices(len(children), sel_indices, direction)
+                if order == list(range(len(children))):
+                    return
+                if hasattr(parent_rule, "takeChildAt"):
+                    taken = []
+                    while parent_rule.children():
+                        taken.append(parent_rule.takeChildAt(0))
+                else:
+                    taken = [self._clone_rule_preserving_keys(c) for c in children]
+                    while parent_rule.children():
+                        parent_rule.removeChildAt(0)
+                for pos in order:
+                    parent_rule.appendChild(taken[pos])
+                changed = True
+
+            _walk(root)
+            return changed
+
+        ok = self._mutate_container(layer, _mut, iface=iface)
+        return list(target) if ok else []
+
+
+class RuleBasedVectorAdapter(_BaseRuleBasedVectorAdapter):
+    """Adapter for hierarchical QgsRuleBasedRenderer on vector layers."""
+
+    mode_id = "vector_rules"
+    mode_label = "Rule-Based Symbology"
+    supports_width_edit = True
+
+    def is_supported(self, layer) -> bool:
+        return is_vector_layer(layer) and isinstance(layer.renderer(), QgsRuleBasedRenderer)
+
+    def _get_container(self, layer):
+        if not self.is_supported(layer):
+            return None
+        return layer.renderer()
+
+    def _set_container(self, layer, container) -> None:
+        layer.setRenderer(container)
+
+    @staticmethod
+    def _rule_name(rule: QgsRuleBasedRenderer.Rule) -> str:
+        if rule.label():
+            return rule.label()
+        if rule.description():
+            return rule.description()
+        if rule.isElse():
+            return "ELSE"
+        return rule.filterExpression() or "Rule"
+
+    @staticmethod
+    def _set_rule_name(rule: QgsRuleBasedRenderer.Rule, name: str) -> None:
+        rule.setLabel(name)
+
+    def _build_record(
+        self,
+        _layer,
+        rule: QgsRuleBasedRenderer.Rule,
+        key: str,
+        parent_uid: str | None,
+        idx: int,
+        depth: int,
+        current_scale: float | None,
+    ) -> RuleRecord:
+        sym = rule.symbol()
+        geom_code = normalize_geometry_type(sym.type()) if sym is not None else -1
+        active_view = None
+        if current_scale is not None and current_scale > 0:
+            active_view = bool(rule.active() and self._is_scale_ok(rule, float(current_scale)))
+        name = self._rule_name(rule)
+        return RuleRecord(
+            uid=key,
+            parent_uid=parent_uid,
+            index=idx,
+            name=name,
+            sublayer="",
+            geometry_type=geom_code,
+            geometry_label=(geometry_type_label(geom_code) if sym is not None else "Group"),
+            filter_expr="ELSE" if rule.isElse() else (rule.filterExpression() or ""),
+            enabled=bool(rule.active()),
+            min_scale=float(rule.minimumScale()),
+            max_scale=float(rule.maximumScale()),
+            is_else=bool(rule.isElse()),
+            depth=depth,
+            has_children=len(rule.children()) > 0,
+            is_active_at_view=active_view,
+            symbol_summary=_symbol_summary(sym),
+            preview_icon=_symbol_icon(sym),
+            preset_signature=f"rb|{key}|{name}",
+        )
 
     def bulk_set_opacity(self, layer, uids: Iterable[str], opacity: float, iface=None) -> bool:
         target = set(uids)
@@ -1474,7 +1760,7 @@ class RuleBasedVectorAdapter(BaseRuleAdapter):
                 changed = True
             return changed
 
-        return self._mutate_renderer(layer, _mut, iface=iface)
+        return self._mutate_container(layer, _mut, iface=iface)
 
     def _apply_symbol_color(
         self,
@@ -1501,7 +1787,7 @@ class RuleBasedVectorAdapter(BaseRuleAdapter):
                 changed = True
             return changed
 
-        return self._mutate_renderer(layer, _mut, iface=iface)
+        return self._mutate_container(layer, _mut, iface=iface)
 
     def bulk_transform_color(
         self,
@@ -1539,41 +1825,6 @@ class RuleBasedVectorAdapter(BaseRuleAdapter):
             return False
         return self._apply_symbol_color(layer, uids, spec=spec, opacity=opacity, iface=iface)
 
-    def match_inspected(
-        self,
-        layer,
-        inspected_features: Sequence[InspectedFeature],
-        current_zoom: int | None = None,
-        current_scale: float | None = None,
-    ) -> set[str]:
-        if not self.is_supported(layer) or not inspected_features:
-            return set()
-        root = layer.renderer().rootRule()
-        self._ensure_rule_keys(root)
-        matched: set[str] = set()
-
-        def _walk_for_feature(parent_rule, feat: InspectedFeature) -> bool:
-            any_sibling_matched = False
-            for child in parent_rule.children():
-                if current_scale is not None and current_scale > 0:
-                    if not child.isScaleOK(float(current_scale)):
-                        continue
-                if child.isElse():
-                    if any_sibling_matched:
-                        continue
-                    ok = True
-                else:
-                    ok = _evaluate_filter(child.filterExpression(), feat, layer)
-                if ok:
-                    any_sibling_matched = True
-                    matched.add(child.ruleKey())
-                    _walk_for_feature(child, feat)
-            return any_sibling_matched
-
-        for feat in inspected_features:
-            _walk_for_feature(root, feat)
-        return matched
-
     def bulk_scale_width(
         self,
         layer,
@@ -1595,143 +1846,7 @@ class RuleBasedVectorAdapter(BaseRuleAdapter):
                 changed = True
             return changed
 
-        return self._mutate_renderer(layer, _mut, iface=iface)
-
-    def bulk_replace_filter(
-        self,
-        layer,
-        uids: Iterable[str],
-        find_text: str,
-        replace_text: str,
-        use_regex: bool = False,
-        iface=None,
-    ) -> bool:
-        if not find_text:
-            return False
-        target = set(uids)
-
-        def _mut(root):
-            changed = False
-            for rule, key, *_ in self._iter_rules(root):
-                if key not in target or rule.isElse():
-                    continue
-                old = rule.filterExpression() or ""
-                new = _replace_text(old, find_text, replace_text, use_regex)
-                if new != old:
-                    rule.setFilterExpression(new)
-                    changed = True
-            return changed
-
-        return self._mutate_renderer(layer, _mut, iface=iface)
-
-    def bulk_rename(
-        self,
-        layer,
-        uids: Iterable[str],
-        prefix: str = "",
-        suffix: str = "",
-        find_text: str = "",
-        replace_text: str = "",
-        iface=None,
-    ) -> bool:
-        target = set(uids)
-
-        def _mut(root):
-            changed = False
-            for rule, key, *_ in self._iter_rules(root):
-                if key not in target:
-                    continue
-                old = rule.label() or ""
-                new = _rename_text(old, prefix, suffix, find_text, replace_text)
-                if new != old:
-                    rule.setLabel(new)
-                    changed = True
-            return changed
-
-        return self._mutate_renderer(layer, _mut, iface=iface)
-
-    def bulk_duplicate(self, layer, uids: Iterable[str], iface=None) -> list[str]:
-        target = set(uids)
-        new_keys: list[str] = []
-
-        def _mut(root):
-            changed = False
-
-            def _walk(parent_rule):
-                nonlocal changed
-                children = list(parent_rule.children())
-                offset = 0
-                for idx, child in enumerate(children):
-                    _walk(child)
-                    if child.ruleKey() in target:
-                        dup = child.clone()
-                        import uuid
-
-                        dup_key = f"{{{uuid.uuid4()}}}"
-                        dup.setRuleKey(dup_key)
-                        dup.setLabel(f"{self._rule_name(child)} (copy)")
-                        self._ensure_rule_keys(dup)
-                        parent_rule.insertChild(idx + 1 + offset, dup)
-                        offset += 1
-                        new_keys.append(dup_key)
-                        changed = True
-
-            _walk(root)
-            return changed
-
-        self._mutate_renderer(layer, _mut, iface=iface)
-        return new_keys
-
-    def bulk_delete(self, layer, uids: Iterable[str], iface=None) -> bool:
-        target = set(uids)
-
-        def _mut(root):
-            changed = False
-
-            def _walk(parent_rule):
-                nonlocal changed
-                for idx in range(len(parent_rule.children()) - 1, -1, -1):
-                    child = parent_rule.children()[idx]
-                    if child.ruleKey() in target:
-                        parent_rule.removeChildAt(idx)
-                        changed = True
-                    else:
-                        _walk(child)
-
-            _walk(root)
-            return changed
-
-        return self._mutate_renderer(layer, _mut, iface=iface)
-
-    def move_rules(self, layer, uids: Iterable[str], direction: str, iface=None) -> list[str]:
-        target = set(uids)
-
-        def _mut(root):
-            changed = False
-
-            def _walk(parent_rule):
-                nonlocal changed
-                children = list(parent_rule.children())
-                for child in children:
-                    _walk(child)
-                sel_indices = [i for i, c in enumerate(children) if c.ruleKey() in target]
-                if not sel_indices:
-                    return
-                order, _ = _reorder_indices(len(children), sel_indices, direction)
-                if order == list(range(len(children))):
-                    return
-                taken = []
-                while parent_rule.children():
-                    taken.append(parent_rule.takeChildAt(0))
-                for pos in order:
-                    parent_rule.appendChild(taken[pos])
-                changed = True
-
-            _walk(root)
-            return changed
-
-        ok = self._mutate_renderer(layer, _mut, iface=iface)
-        return list(target) if ok else []
+        return self._mutate_container(layer, _mut, iface=iface)
 
     def get_rule_symbol(self, layer, uid: str) -> QgsSymbol | None:
         if not self.is_supported(layer):
@@ -1755,13 +1870,210 @@ class RuleBasedVectorAdapter(BaseRuleAdapter):
                     return True
             return False
 
-        return self._mutate_renderer(layer, _mut, iface=iface)
+        return self._mutate_container(layer, _mut, iface=iface)
+
+
+class RuleBasedVectorLabelingAdapter(_BaseRuleBasedVectorAdapter):
+    """Adapter for hierarchical QgsRuleBasedLabeling on vector layers."""
+
+    mode_id = "vector_labels"
+    mode_label = "Rule-Based Labels"
+    supports_width_edit = False
+    supports_label_buffer = True
+    is_labeling = True
+
+    def is_supported(self, layer) -> bool:
+        return is_vector_layer(layer) and isinstance(layer.labeling(), QgsRuleBasedLabeling)
+
+    def _get_container(self, layer):
+        if not self.is_supported(layer):
+            return None
+        return layer.labeling()
+
+    def _set_container(self, layer, container) -> None:
+        layer.setLabeling(container)
+
+    @staticmethod
+    def _rule_name(rule: QgsRuleBasedLabeling.Rule) -> str:
+        if rule.description():
+            return rule.description()
+        if rule.isElse():
+            return "ELSE"
+        return rule.filterExpression() or "Label Rule"
+
+    @staticmethod
+    def _set_rule_name(rule: QgsRuleBasedLabeling.Rule, name: str) -> None:
+        rule.setDescription(name)
+
+    def _build_record(
+        self,
+        layer,
+        rule: QgsRuleBasedLabeling.Rule,
+        key: str,
+        parent_uid: str | None,
+        idx: int,
+        depth: int,
+        current_scale: float | None,
+    ) -> RuleRecord:
+        settings = rule.settings()
+        geom_code = normalize_geometry_type(layer.geometryType()) if settings is not None else -1
+        active_view = None
+        if current_scale is not None and current_scale > 0:
+            active_view = bool(rule.active() and self._is_scale_ok(rule, float(current_scale)))
+        name = self._rule_name(rule)
+        return RuleRecord(
+            uid=key,
+            parent_uid=parent_uid,
+            index=idx,
+            name=name,
+            sublayer="",
+            geometry_type=geom_code,
+            geometry_label=(geometry_type_label(geom_code) if settings is not None else "Group"),
+            filter_expr="ELSE" if rule.isElse() else (rule.filterExpression() or ""),
+            enabled=bool(rule.active()),
+            min_scale=float(rule.minimumScale()),
+            max_scale=float(rule.maximumScale()),
+            is_else=bool(rule.isElse()),
+            depth=depth,
+            has_children=len(rule.children()) > 0,
+            is_active_at_view=active_view,
+            symbol_summary=_label_summary(settings) if settings is not None else "Group",
+            preview_icon=_label_icon(settings) if settings is not None else None,
+            preset_signature=f"rbl|{key}|{name}",
+        )
+
+    def bulk_set_opacity(self, layer, uids: Iterable[str], opacity: float, iface=None) -> bool:
+        target = set(uids)
+        clamped = max(0.0, min(1.0, float(opacity)))
+
+        def _mut(root):
+            changed = False
+            for rule, key, *_ in self._iter_rules(root):
+                if key not in target or rule.settings() is None:
+                    continue
+                rule.setSettings(_mutate_label_opacity(rule.settings(), clamped))
+                changed = True
+            return changed
+
+        return self._mutate_container(layer, _mut, iface=iface)
+
+    def _apply_label_color(
+        self,
+        layer,
+        uids: Iterable[str],
+        spec: dict[str, Any] | None = None,
+        opacity: float | None = None,
+        iface=None,
+    ) -> bool:
+        target = set(uids)
+        clamped_op = max(0.0, min(1.0, float(opacity))) if opacity is not None else None
+
+        def _mut(root):
+            changed = False
+            for rule, key, *_ in self._iter_rules(root):
+                if key not in target or rule.settings() is None:
+                    continue
+                settings = rule.settings()
+                if spec is not None:
+                    updated = _mutate_label_color(settings, spec)
+                    if updated is None:
+                        continue
+                    settings = updated
+                if clamped_op is not None:
+                    settings = _mutate_label_opacity(settings, clamped_op)
+                rule.setSettings(settings)
+                changed = True
+            return changed
+
+        return self._mutate_container(layer, _mut, iface=iface)
+
+    def bulk_transform_color(
+        self,
+        layer,
+        uids: Iterable[str],
+        mode: str,
+        target_color: QtGui.QColor | None = None,
+        factor: int = 125,
+        iface=None,
+    ) -> bool:
+        spec = _color_spec_from_mode(mode, target_color=target_color, factor=factor)
+        return self._apply_label_color(layer, uids, spec=spec, iface=iface)
+
+    def bulk_adjust_hsl(
+        self,
+        layer,
+        uids: Iterable[str],
+        hue_deg: float = 0.0,
+        sat_delta: float = 0.0,
+        light_delta: float = 0.0,
+        opacity: float | None = None,
+        iface=None,
+    ) -> bool:
+        spec = (
+            {
+                "kind": "hsl",
+                "hue_deg": float(hue_deg),
+                "sat_delta": float(sat_delta),
+                "light_delta": float(light_delta),
+            }
+            if (hue_deg != 0.0 or sat_delta != 0.0 or light_delta != 0.0)
+            else None
+        )
+        if spec is None and opacity is None:
+            return False
+        return self._apply_label_color(layer, uids, spec=spec, opacity=opacity, iface=iface)
+
+    def bulk_set_label_buffer(self, layer, uids: Iterable[str], enabled: bool, iface=None) -> bool:
+        """Toggle text buffer on selected vector rule-based labeling rules."""
+        target = set(uids)
+
+        def _mut(root):
+            changed = False
+            for rule, key, *_ in self._iter_rules(root):
+                if key not in target or rule.settings() is None:
+                    continue
+                updated, rule_changed = _mutate_label_buffer(rule.settings(), enabled)
+                if rule_changed:
+                    rule.setSettings(updated)
+                    changed = True
+            return changed
+
+        return self._mutate_container(layer, _mut, iface=iface)
+
+    def get_rule_text_format(self, layer, uid: str):
+        container = self._get_container(layer)
+        if container is None:
+            return None
+        root = container.rootRule()
+        self._ensure_rule_keys(root)
+        for rule, key, *_ in self._iter_rules(root):
+            if key == uid:
+                settings = rule.settings()
+                if settings is not None:
+                    return QgsTextFormat(settings.format())
+        return None
+
+    def set_rule_text_format(self, layer, uid: str, text_format, iface=None) -> bool:
+        if text_format is None:
+            return False
+
+        def _mut(root):
+            for rule, key, *_ in self._iter_rules(root):
+                if key == uid and rule.settings() is not None:
+                    settings = QgsPalLayerSettings(rule.settings())
+                    settings.setFormat(text_format)
+                    rule.setSettings(settings)
+                    return True
+            return False
+
+        return self._mutate_container(layer, _mut, iface=iface)
 
 
 ALL_ADAPTERS: tuple[BaseRuleAdapter, ...] = (
     VectorTileSymbologyAdapter(),
     VectorTileLabelingAdapter(),
     RuleBasedVectorAdapter(),
+    RuleBasedVectorLabelingAdapter(),
 )
 
 

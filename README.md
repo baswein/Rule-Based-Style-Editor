@@ -4,6 +4,7 @@ A standalone dockable QGIS panel for **bulk visibility management** and **batch 
 - **Vector Tile Symbology** (`QgsVectorTileBasicRenderer`)
 - **Vector Tile Labeling** (`QgsVectorTileBasicLabeling`)
 - **Rule-Based Vector Symbology** (`QgsRuleBasedRenderer`)
+- **Rule-Based Vector Labeling** (`QgsRuleBasedLabeling`)
 
 Compatible with both **QGIS 3.28+ (PyQt5)** and **QGIS 4.x (PyQt6)**.
 

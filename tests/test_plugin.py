@@ -27,6 +27,7 @@ from qgis.core import (
     QgsPalLayerSettings,
     QgsProject,
     QgsProperty,
+    QgsRuleBasedLabeling,
     QgsRuleBasedRenderer,
     QgsSymbolLayer,
     QgsTextFormat,
@@ -49,6 +50,7 @@ import rule_based_style_editor as plugin_pkg
 from rule_based_style_editor.adapters import (
     InspectedFeature,
     RuleBasedVectorAdapter,
+    RuleBasedVectorLabelingAdapter,
     VectorTileLabelingAdapter,
     VectorTileSymbologyAdapter,
 )
@@ -195,6 +197,61 @@ def _make_rule_based_vector_layer() -> QgsVectorLayer:
 
     vl.setRenderer(QgsRuleBasedRenderer(root))
     return vl
+
+
+def _make_rule_based_label_vector_layer() -> QgsVectorLayer:
+    layer = QgsVectorLayer(
+        "LineString?crs=EPSG:4326&field=kind:string&field=name:string", "Labeled Roads", "memory"
+    )
+    root = QgsRuleBasedLabeling.Rule(None)
+
+    group = QgsRuleBasedLabeling.Rule(None)
+    group.setDescription("Major Labels")
+
+    pal_mw = QgsPalLayerSettings()
+    pal_mw.fieldName = "name"
+    fmt_mw = QgsTextFormat()
+    fmt_mw.setColor(QtGui.QColor("#2244aa"))
+    fmt_mw.setOpacity(0.9)
+    pal_mw.setFormat(fmt_mw)
+    r_mw = QgsRuleBasedLabeling.Rule(pal_mw)
+    r_mw.setDescription("Motorway Label")
+    r_mw.setFilterExpression("kind = 'motorway'")
+    r_mw.setMinimumScale(100000.0)
+    r_mw.setMaximumScale(1000.0)
+    group.appendChild(r_mw)
+
+    pal_tr = QgsPalLayerSettings()
+    pal_tr.fieldName = "name"
+    fmt_tr = QgsTextFormat()
+    fmt_tr.setColor(QtGui.QColor("#118844"))
+    ddp = fmt_tr.dataDefinedProperties()
+    ddp.setProperty(
+        QgsPalLayerSettings.Property.Color,
+        QgsProperty.fromExpression("if(\"kind\" = 'trunk', '#118844', '#666666')"),
+    )
+    fmt_tr.setDataDefinedProperties(ddp)
+    pal_tr.setFormat(fmt_tr)
+    r_tr = QgsRuleBasedLabeling.Rule(pal_tr)
+    r_tr.setDescription("Trunk Label")
+    r_tr.setFilterExpression("kind = 'trunk'")
+    group.appendChild(r_tr)
+    root.appendChild(group)
+
+    pal_res = QgsPalLayerSettings()
+    pal_res.fieldName = "name"
+    fmt_res = QgsTextFormat()
+    fmt_res.setColor(QtGui.QColor("#555555"))
+    pal_res.setFormat(fmt_res)
+    r_res = QgsRuleBasedLabeling.Rule(pal_res)
+    r_res.setDescription("Residential Label")
+    r_res.setFilterExpression("kind = 'residential'")
+    r_res.setActive(False)
+    root.appendChild(r_res)
+
+    layer.setLabeling(QgsRuleBasedLabeling(root))
+    layer.setLabelsEnabled(True)
+    return layer
 
 
 class TestVectorTileAdapters(unittest.TestCase):
@@ -923,6 +980,113 @@ class TestDockPanelAndPluginLifecycle(unittest.TestCase):
             self.assertIsNotNone(dock.bulk_section._preview_snapshot)
             dock.hide_selected()
             self.assertIsNone(dock.bulk_section._preview_snapshot)
+        finally:
+            dock.cleanup()
+            dock.deleteLater()
+            QtWidgets.QApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+            QtWidgets.QApplication.processEvents()
+
+
+class TestRuleBasedVectorLabelingAdapter(unittest.TestCase):
+    def setUp(self) -> None:
+        QgsProject.instance().clear()
+        self.layer = _make_rule_based_label_vector_layer()
+        self.adp = RuleBasedVectorLabelingAdapter()
+
+    def tearDown(self) -> None:
+        QtWidgets.QApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+        QtWidgets.QApplication.processEvents()
+        QgsProject.instance().clear()
+        QtWidgets.QApplication.processEvents()
+
+    def test_load_visibility_bulk_edits_and_dock_text_format(self):
+        self.assertTrue(self.adp.is_supported(self.layer))
+        records = self.adp.load_rules(self.layer, current_scale=50000.0)
+        self.assertEqual(len(records), 4)
+        by_name = {r.name: r for r in records}
+        self.assertTrue(by_name["Motorway Label"].is_active_at_view)
+        self.assertFalse(by_name["Residential Label"].enabled)
+        self.assertEqual(by_name["Major Labels"].geometry_label, "Group")
+
+        # Hierarchical visibility & isolate preserve ancestor
+        mw_uid = by_name["Motorway Label"].uid
+        self.assertTrue(self.adp.isolate(self.layer, [mw_uid]))
+        iso = {r.name: r for r in self.adp.load_rules(self.layer)}
+        self.assertTrue(iso["Major Labels"].enabled)
+        self.assertTrue(iso["Motorway Label"].enabled)
+        self.assertFalse(iso["Trunk Label"].enabled)
+
+        # Scale, opacity, buffer, HSL + data-defined wrapping, filter, rename, structure edits
+        self.assertTrue(self.adp.bulk_set_scale_range(self.layer, [mw_uid], 80000.0, 2000.0))
+        self.assertTrue(self.adp.bulk_set_opacity(self.layer, [mw_uid], 0.5))
+        self.assertTrue(self.adp.bulk_set_label_buffer(self.layer, [mw_uid], True))
+        tr_uid = by_name["Trunk Label"].uid
+        self.assertTrue(
+            self.adp.bulk_adjust_hsl(self.layer, [mw_uid, tr_uid], sat_delta=-1.0, light_delta=-0.2)
+        )
+        self.assertTrue(self.adp.bulk_replace_filter(self.layer, [mw_uid], "motorway", "highway"))
+        self.assertTrue(self.adp.bulk_rename(self.layer, [mw_uid], prefix="[M] "))
+        edited = {r.uid: r for r in self.adp.load_rules(self.layer)}
+        self.assertEqual(edited[mw_uid].name, "[M] Motorway Label")
+        self.assertEqual(edited[mw_uid].filter_expr, "kind = 'highway'")
+        self.assertEqual(edited[mw_uid].min_scale, 80000.0)
+        self.assertEqual(edited[mw_uid].max_scale, 2000.0)
+        mw_fmt = self.adp.get_rule_text_format(self.layer, mw_uid)
+        self.assertAlmostEqual(mw_fmt.opacity(), 0.5, places=2)
+        self.assertTrue(mw_fmt.buffer().enabled())
+        tr_fmt = self.adp.get_rule_text_format(self.layer, tr_uid)
+        self.assertIsNotNone(tr_fmt)
+        tr_ddp = tr_fmt.dataDefinedProperties()
+        tr_expr = tr_ddp.property(QgsPalLayerSettings.Property.Color).expressionString()
+        self.assertIn("with_variable", tr_expr)
+
+        dups = self.adp.bulk_duplicate(self.layer, [by_name["Residential Label"].uid])
+        self.assertEqual(len(dups), 1)
+        moved = self.adp.move_rules(self.layer, dups, "top")
+        self.assertEqual(moved, dups)
+        self.assertEqual(self.adp.load_rules(self.layer)[0].uid, dups[0])
+        self.assertTrue(self.adp.bulk_delete(self.layer, dups))
+
+        # Inspect matching respects scale & filter expression
+        feat = InspectedFeature(
+            geometry_type=int(Qgis.GeometryType.Line),
+            attributes={"kind": "trunk"},
+        )
+        matched = self.adp.match_inspected(self.layer, [feat], current_scale=50000.0)
+        self.assertEqual(matched, {by_name["Major Labels"].uid, tr_uid})
+
+        # Dock UI shows both Symbology & Labels tabs and opens QgsTextFormatPanelWidget
+        root_sym = QgsRuleBasedRenderer.Rule(QgsLineSymbol.createSimple({"color": "#333333"}))
+        self.layer.setRenderer(QgsRuleBasedRenderer(root_sym))
+        QgsProject.instance().addMapLayer(self.layer)
+
+        dock = RuleEditorDockWidget(iface=None)
+        try:
+            dock.show()
+            dock.set_layer(self.layer)
+            self.assertEqual(dock.mode_tabs.count(), 2)
+            self.assertTrue(dock.set_mode("vector_labels"))
+            self.assertEqual(dock.current_mode_id(), "vector_labels")
+            self.assertFalse(dock.bulk_section.btn_buffer_on.isHidden())
+            self.assertTrue(dock.bulk_section.btn_scale_width.isHidden())
+
+            self.assertTrue(dock.open_rule_editor(mw_uid))
+            tf_widget = dock._active_editor_state["widget"]
+            tf = tf_widget.format()
+            tf.setColor(QtGui.QColor("#cc3300"))
+            tf_widget.setFormat(tf)
+            tf_widget.widgetChanged.emit()
+            dock.panel_stack.acceptCurrentPanel()
+            self.assertEqual(
+                self.adp.get_rule_text_format(self.layer, mw_uid).color().name(),
+                "#cc3300",
+            )
+            self.assertTrue(dock.btn_undo.isEnabled())
+            dock.undo()
+            self.assertNotEqual(
+                self.adp.get_rule_text_format(self.layer, mw_uid).color().name(),
+                "#cc3300",
+            )
         finally:
             dock.cleanup()
             dock.deleteLater()

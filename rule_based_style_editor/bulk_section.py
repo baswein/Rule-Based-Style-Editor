@@ -15,7 +15,6 @@ from qgis.gui import (
 )
 from qgis.PyQt import QtCore, QtGui, QtWidgets
 
-from .adapters import VectorTileLabelingAdapter
 from .qt_compat import Orientation, is_layer_alive, is_qt_deleted, theme_icon
 
 
@@ -388,9 +387,7 @@ class BulkEditSection(QtWidgets.QWidget):
         self.btn_buffer_off.setVisible(adapter.supports_label_buffer)
 
         style_icon = (
-            "propertyicons/labels.svg"
-            if isinstance(adapter, VectorTileLabelingAdapter)
-            else "propertyicons/symbology.svg"
+            "propertyicons/labels.svg" if adapter.is_labeling else "propertyicons/symbology.svg"
         )
         self.tabs.setTabIcon(0, theme_icon(style_icon))
 
@@ -505,7 +502,7 @@ class BulkEditSection(QtWidgets.QWidget):
         adp = self._panel._adapter
         lyr = self._panel._current_layer
         uids = self._panel._target_uids_or_filtered()
-        if not isinstance(adp, VectorTileLabelingAdapter) or lyr is None or not uids:
+        if adp is None or not adp.supports_label_buffer or not is_layer_alive(lyr) or not uids:
             return
         self._panel._run_mutation(
             lambda: adp.bulk_set_label_buffer(lyr, uids, enabled, iface=self._panel._iface)

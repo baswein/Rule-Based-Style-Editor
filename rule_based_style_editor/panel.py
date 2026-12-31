@@ -19,7 +19,6 @@ from qgis.PyQt import QtCore, QtGui, QtWidgets
 from .adapters import (
     BaseRuleAdapter,
     RuleRecord,
-    VectorTileLabelingAdapter,
     adapters_for_layer,
     compute_canvas_zoom,
 )
@@ -529,6 +528,9 @@ class RuleEditorDockWidget(QgsDockWidget):
     def _layer_icon(layer) -> QtGui.QIcon:
         if is_vector_tile_layer(layer):
             return theme_icon("mIconVectorTileLayer.svg")
+        adps = adapters_for_layer(layer)
+        if adps and all(a.is_labeling for a in adps):
+            return theme_icon("propertyicons/labels.svg")
         return theme_icon("rendererRuleBasedSymbol.svg")
 
     @staticmethod
@@ -537,6 +539,7 @@ class RuleEditorDockWidget(QgsDockWidget):
             "vt_symbology": "propertyicons/symbology.svg",
             "vt_labeling": "propertyicons/labels.svg",
             "vector_rules": "rendererRuleBasedSymbol.svg",
+            "vector_labels": "propertyicons/labels.svg",
         }
         return theme_icon(icons.get(mode_id, "propertyicons/symbology.svg"))
 
@@ -546,6 +549,7 @@ class RuleEditorDockWidget(QgsDockWidget):
             "vt_symbology": "Symbology",
             "vt_labeling": "Labels",
             "vector_rules": "Rule-Based Symbology",
+            "vector_labels": "Rule-Based Labels",
         }
         return labels.get(adp.mode_id, adp.mode_label)
 
@@ -1151,9 +1155,7 @@ class RuleEditorDockWidget(QgsDockWidget):
                 changed |= self._adapter.bulk_scale_width(
                     self._current_layer, uids, factor=vals["width_factor"], iface=self._iface
                 )
-            if vals["buffer_enabled"] is not None and isinstance(
-                self._adapter, VectorTileLabelingAdapter
-            ):
+            if vals["buffer_enabled"] is not None and self._adapter.supports_label_buffer:
                 changed |= self._adapter.bulk_set_label_buffer(
                     self._current_layer, uids, vals["buffer_enabled"], iface=self._iface
                 )
@@ -1595,7 +1597,7 @@ class RuleEditorDockWidget(QgsDockWidget):
         snapshot = self._adapter.capture_snapshot(self._current_layer)
         canvas = self._iface.mapCanvas() if self._iface is not None else None
 
-        if isinstance(self._adapter, VectorTileLabelingAdapter):
+        if self._adapter.is_labeling:
             fmt = self._adapter.get_rule_text_format(self._current_layer, uid)
             if fmt is None:
                 return False
@@ -1794,7 +1796,7 @@ class RuleEditorDockWidget(QgsDockWidget):
         )
         style_icon = (
             "propertyicons/labels.svg"
-            if self._adapter.mode_id == "vt_labeling"
+            if self._adapter.is_labeling
             else "propertyicons/symbology.svg"
         )
         edit_menu.addAction(
