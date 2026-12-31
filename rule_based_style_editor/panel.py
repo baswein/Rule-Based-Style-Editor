@@ -1167,14 +1167,16 @@ class RuleEditorDockWidget(QgsDockWidget):
         self._run_mutation(_apply)
 
     def copy_selected_text_style(self) -> bool:
-        """Copy QgsTextFormat from the first selected labeling rule for selective pasting."""
+        """Copy label settings (or text format) from the first selected labeling rule."""
         if not self._adapter or not self._adapter.is_labeling or self._current_layer is None:
             return False
         for uid in self.selected_uids():
-            fmt = self._adapter.get_rule_text_format(self._current_layer, uid)
-            if fmt is not None:
+            copied = self._adapter.get_rule_label_settings(self._current_layer, uid)
+            if copied is None:
+                copied = self._adapter.get_rule_text_format(self._current_layer, uid)
+            if copied is not None:
                 rec = next((r for r in self._all_records if r.uid == uid), None)
-                self._copied_text_format = fmt
+                self._copied_text_format = copied
                 self._copied_text_style_label = rec.name if rec is not None else "Rule"
                 if hasattr(self, "bulk_section"):
                     self.bulk_section.btn_apply_text_style.setToolTip(
@@ -1842,12 +1844,12 @@ class RuleEditorDockWidget(QgsDockWidget):
         if self._adapter.is_labeling:
             menu.addAction(
                 theme_icon("mActionEditCopy.svg"),
-                "Copy Text Style",
+                "Copy Label / Text Style",
                 self.copy_selected_text_style,
             ).setEnabled(has_sel)
             menu.addAction(
                 theme_icon("mActionEditPaste.svg"),
-                "Apply Text Style...",
+                "Apply Label / Text Style...",
                 lambda: self.open_text_style_dialog(
                     prefer_copied=self._copied_text_format is not None
                 ),
@@ -1870,7 +1872,7 @@ class RuleEditorDockWidget(QgsDockWidget):
         if self._adapter.is_labeling:
             edit_menu.addAction(
                 theme_icon("propertyicons/labels.svg"),
-                "Apply Text Style (Font / Size / Style Manager)...",
+                "Apply Label / Text Style (Style Manager / Copied)...",
                 self.open_text_style_dialog,
             )
         edit_menu.addAction(

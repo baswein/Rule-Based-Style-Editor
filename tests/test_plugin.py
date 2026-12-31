@@ -68,7 +68,11 @@ from rule_based_style_editor.bulk_dialogs import (
 from rule_based_style_editor.inspect_tool import RuleInspectMapTool
 from rule_based_style_editor.panel import ROLE_IS_GROUP, RuleEditorDockWidget
 from rule_based_style_editor.presets import PresetManager, UndoHistory
-from rule_based_style_editor.qt_compat import CheckState
+from rule_based_style_editor.qt_compat import (
+    CheckState,
+    style_label_settings_entity,
+    style_text_format_entity,
+)
 
 _QGS_APP = None
 
@@ -1196,7 +1200,24 @@ class TestRuleBasedVectorLabelingAdapter(unittest.TestCase):
             updated_mw.dataDefinedProperties().isActive(QgsPalLayerSettings.Property.Size)
         )
 
-        # 4. Dock copy_selected_text_style + ApplyTextStyleDialog copied/Style Manager UI + Sync
+        # Re-applying identical style aspects is a clean no-op (does not push Undo history)
+        self.assertFalse(
+            self.adp.bulk_apply_text_format(
+                self.layer,
+                [mw_uid, tr_uid],
+                src,
+                ("font", "buffer"),
+                clear_data_defined=True,
+            )
+        )
+
+        # Group rule expansion: targeting Major Labels group updates both child label rules
+        grp_uid = by_name["Major Labels"].uid
+        self.assertTrue(self.adp.bulk_set_label_font(self.layer, [grp_uid], "Times"))
+        self.assertEqual(self.adp.get_rule_text_format(self.layer, mw_uid).font().family(), "Times")
+        self.assertEqual(self.adp.get_rule_text_format(self.layer, tr_uid).font().family(), "Times")
+
+        # 4. Dock copy_selected_text_style + Label Settings placement/field + Style Manager sync
         QgsProject.instance().addMapLayer(self.layer)
         dock = RuleEditorDockWidget(iface=None)
         try:
@@ -1205,6 +1226,8 @@ class TestRuleBasedVectorLabelingAdapter(unittest.TestCase):
             self.assertFalse(dock.bulk_section.label_style_container.isHidden())
             dock.select_uids({mw_uid})
             self.assertTrue(dock.copy_selected_text_style())
+            self.assertIsInstance(dock._copied_text_format, QgsPalLayerSettings)
+
             dock.bulk_section.combo_font_family.setCurrentFont(QtGui.QFont("Arial"))
             dock.bulk_section.btn_apply_font.click()
             self.assertEqual(
@@ -1215,7 +1238,20 @@ class TestRuleBasedVectorLabelingAdapter(unittest.TestCase):
             self.assertAlmostEqual(
                 self.adp.get_rule_text_format(self.layer, mw_uid).size(), 9.0, places=2
             )
+            dock.undo()
+            self.assertAlmostEqual(
+                self.adp.get_rule_text_format(self.layer, mw_uid).size(), 18.0, places=2
+            )
 
+            # Configure a Label Settings source with distinct placement, priority & fieldName
+            src_ls = QgsPalLayerSettings()
+            src_ls.setFormat(src)
+            src_ls.fieldName = "route_ref"
+            src_ls.isExpression = False
+            src_ls.priority = 9
+            src_ls.dist = 4.5
+
+            # Copied rule supports both text format & label behavior checkboxes
             dlg = ApplyTextStyleDialog(
                 dock,
                 count=2,
@@ -1225,25 +1261,61 @@ class TestRuleBasedVectorLabelingAdapter(unittest.TestCase):
             )
             self.assertTrue(dlg.radio_copied.isChecked())
             self.assertTrue(dlg.chk_clear_ddp.isChecked())
+            self.assertTrue(dlg.chk_placement.isEnabled())
             dlg.chk_size.setChecked(True)
+            dlg.chk_placement.setChecked(False)
+            dlg.chk_field.setChecked(False)
             self.assertEqual(dlg.selected_aspects(), ("font", "size"))
             dlg_fmt = dlg.selected_format()
             self.assertIsNotNone(dlg_fmt)
-            self.assertEqual(dlg_fmt.font().family(), "Courier")
+            self.assertEqual(dlg_fmt.format().font().family(), "Times")
 
-            # Verify Style Manager additions stay in sync in ApplyTextStyleDialog's widget
+            # Applying placement ONLY updates priority/dist without touching fieldName or color
+            res_uid = by_name["Residential Label"].uid
+            res_before = self.adp.get_rule_label_settings(self.layer, res_uid)
+            self.assertTrue(
+                self.adp.bulk_apply_text_format(
+                    self.layer, [res_uid], src_ls, ("placement",), clear_data_defined=True
+                )
+            )
+            res_after = self.adp.get_rule_label_settings(self.layer, res_uid)
+            self.assertEqual(res_after.priority, 9)
+            self.assertAlmostEqual(res_after.dist, 4.5, places=2)
+            self.assertEqual(res_after.fieldName, res_before.fieldName)
+            self.assertEqual(res_after.format().color().name(), res_before.format().color().name())
+
+            # Applying field updates fieldName cleanly
+            self.assertTrue(
+                self.adp.bulk_apply_text_format(
+                    self.layer, [res_uid], src_ls, ("field",), clear_data_defined=True
+                )
+            )
+            self.assertEqual(
+                self.adp.get_rule_label_settings(self.layer, res_uid).fieldName, "route_ref"
+            )
+
+            # Verify Style Manager Text Format + Label Settings modes & OK state
             style = QgsStyle.defaultStyle()
-            custom_name = "__rbse_test_fmt__"
-            if custom_name in style.textFormatNames():
-                style.removeEntityByName(dlg.style_list.currentEntityType(), custom_name)
-            self.assertTrue(style.addTextFormat(custom_name, src))
+            custom_tf = "__rbse_test_fmt__"
+            custom_ls = "__rbse_test_ls__"
+            if custom_tf in style.textFormatNames():
+                style.removeEntityByName(style_text_format_entity(), custom_tf)
+            if custom_ls in style.labelSettingsNames():
+                style.removeEntityByName(style_label_settings_entity(), custom_ls)
+            self.assertTrue(style.addTextFormat(custom_tf, src))
+            self.assertTrue(style.addLabelSettings(custom_ls, src_ls))
             try:
-                self.assertIn(custom_name, style.textFormatNames())
                 dlg2 = ApplyTextStyleDialog(dock, count=1)
-                self.assertFalse(dlg2.radio_copied.isChecked())
+                self.assertTrue(dlg2.radio_text_fmt.isChecked())
+                self.assertFalse(dlg2.chk_placement.isEnabled())
+                self.assertIsNotNone(dlg2.selected_format())
+                dlg2.radio_label_settings.setChecked(True)
+                self.assertTrue(dlg2.chk_placement.isEnabled())
+                self.assertIsInstance(dlg2.selected_format(), QgsPalLayerSettings)
                 dlg2.deleteLater()
             finally:
-                style.removeEntityByName(dlg.style_list.currentEntityType(), custom_name)
+                style.removeEntityByName(style_text_format_entity(), custom_tf)
+                style.removeEntityByName(style_label_settings_entity(), custom_ls)
             dlg.deleteLater()
         finally:
             dock.cleanup()

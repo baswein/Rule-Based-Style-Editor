@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from qgis.core import QgsProject, QgsStyle, QgsTextFormat
+from qgis.core import QgsPalLayerSettings, QgsProject, QgsStyle, QgsTextFormat
 from qgis.gui import (
     QgsColorButton,
     QgsDoubleSpinBox,
@@ -15,7 +15,13 @@ from qgis.gui import (
 from qgis.PyQt import QtCore, QtGui, QtWidgets
 
 from .presets import PresetManager
-from .qt_compat import DialogCode, Orientation, exec_dialog, style_text_format_entity
+from .qt_compat import (
+    DialogCode,
+    Orientation,
+    exec_dialog,
+    style_label_settings_entity,
+    style_text_format_entity,
+)
 
 
 def _make_filter_line_edit() -> QgsFilterLineEdit:
@@ -557,6 +563,8 @@ _TEXT_STYLE_PREFS: dict[str, bool] = {
     "color": False,
     "buffer": False,
     "effects": False,
+    "placement": False,
+    "field": False,
     "clear_ddp": True,
 }
 
@@ -585,60 +593,75 @@ def _collect_text_styles() -> list[QgsStyle]:
     return styles
 
 
-def format_text_summary(fmt: QgsTextFormat | None) -> str:
-    """Return a concise description of *fmt* for UI summaries."""
-    if fmt is None:
+def format_text_summary(src: QgsTextFormat | QgsPalLayerSettings | None) -> str:
+    """Return a concise description of a Text Format or Label Settings for UI summaries."""
+    if src is None:
         return "None"
-    family = fmt.font().family() or "Default"
-    size = fmt.size()
-    color_name = fmt.color().name()
-    buf_txt = " · buffer" if fmt.buffer().enabled() else ""
+    if isinstance(src, QgsPalLayerSettings):
+        fmt_txt = format_text_summary(src.format())
+        field_txt = src.fieldName or "(no field)"
+        return f"{fmt_txt} · field: {field_txt}"
+    family = src.font().family() or "Default"
+    size = src.size()
+    color_name = src.color().name()
+    buf_txt = " · buffer" if src.buffer().enabled() else ""
     return f"{family}, {size:g} · {color_name}{buf_txt}"
 
 
 class ApplyTextStyleDialog(QtWidgets.QDialog):
-    """Select a Style Manager or copied Text Format and choose which aspects to apply."""
+    """Select a Style Manager Text Format, Label Settings, or copied rule and apply aspects."""
 
     def __init__(
         self,
         parent=None,
         count: int = 0,
-        copied_format: QgsTextFormat | None = None,
+        copied_format: QgsTextFormat | QgsPalLayerSettings | None = None,
         copied_label: str = "",
         prefer_copied: bool = False,
     ) -> None:
         super().__init__(parent)
-        self._copied_format = QgsTextFormat(copied_format) if copied_format is not None else None
+        if isinstance(copied_format, QgsPalLayerSettings):
+            self._copied_format: QgsTextFormat | QgsPalLayerSettings | None = QgsPalLayerSettings(
+                copied_format
+            )
+        elif copied_format is not None:
+            self._copied_format = QgsTextFormat(copied_format)
+        else:
+            self._copied_format = None
+
         self._styles = _collect_text_styles()
-        self.setWindowTitle(f"Apply Text Style ({count} rules)")
-        self.resize(420, 440)
+        self.setWindowTitle(f"Apply Label / Text Style ({count} rules)")
+        self.resize(440, 500)
 
         layout = QtWidgets.QVBoxLayout(self)
 
         # Source choice
-        source_box = QtWidgets.QGroupBox("Source Text Format")
+        source_box = QtWidgets.QGroupBox("Source Style")
         source_layout = QtWidgets.QVBoxLayout(source_box)
 
-        self.radio_style_mgr = QtWidgets.QRadioButton("Style Manager Text Format:")
-        self.radio_copied = QtWidgets.QRadioButton(
-            f"Copied rule style: {copied_label} ({format_text_summary(self._copied_format)})"
-            if self._copied_format is not None and copied_label
-            else (
-                f"Copied rule style ({format_text_summary(self._copied_format)})"
-                if self._copied_format is not None
-                else "Copied rule style (none copied yet)"
-            )
-        )
+        src_row = QtWidgets.QHBoxLayout()
+        self.radio_text_fmt = QtWidgets.QRadioButton("Text Format")
+        self.radio_label_settings = QtWidgets.QRadioButton("Label Settings")
+        self.radio_copied = QtWidgets.QRadioButton("Copied rule")
         self.radio_copied.setEnabled(self._copied_format is not None)
+        if self._copied_format is not None:
+            lbl_prefix = f"{copied_label}: " if copied_label else ""
+            self.radio_copied.setToolTip(f"{lbl_prefix}{format_text_summary(self._copied_format)}")
+        else:
+            self.radio_copied.setToolTip("Use Copy Style on a labeling rule first")
+
         if prefer_copied and self._copied_format is not None:
             self.radio_copied.setChecked(True)
         else:
-            self.radio_style_mgr.setChecked(True)
+            self.radio_text_fmt.setChecked(True)
 
-        source_layout.addWidget(self.radio_style_mgr)
+        src_row.addWidget(self.radio_text_fmt)
+        src_row.addWidget(self.radio_label_settings)
+        src_row.addWidget(self.radio_copied)
+        src_row.addStretch(1)
+        source_layout.addLayout(src_row)
 
         db_row = QtWidgets.QHBoxLayout()
-        db_row.setContentsMargins(18, 0, 0, 0)
         self.lbl_style_db = QtWidgets.QLabel("Style DB:")
         self.combo_style_db = QtWidgets.QComboBox()
         for idx, st in enumerate(self._styles):
@@ -656,7 +679,10 @@ class ApplyTextStyleDialog(QtWidgets.QDialog):
             self.style_list.setStyle(self._styles[0])
         self.style_list.setEntityType(style_text_format_entity())
         source_layout.addWidget(self.style_list, 1)
-        source_layout.addWidget(self.radio_copied)
+
+        self.lbl_source_summary = QtWidgets.QLabel()
+        self.lbl_source_summary.setWordWrap(True)
+        source_layout.addWidget(self.lbl_source_summary)
         layout.addWidget(source_box, 1)
 
         # Aspects to copy/apply (Pattern 2)
@@ -667,6 +693,8 @@ class ApplyTextStyleDialog(QtWidgets.QDialog):
         self.chk_color = QtWidgets.QCheckBox("Color && opacity")
         self.chk_buffer = QtWidgets.QCheckBox("Buffer")
         self.chk_effects = QtWidgets.QCheckBox("Shadow, background && mask")
+        self.chk_placement = QtWidgets.QCheckBox("Placement, priority && overlap")
+        self.chk_field = QtWidgets.QCheckBox("Label field / expression")
         self.chk_clear_ddp = QtWidgets.QCheckBox("Clear conflicting data-defined overrides")
 
         self.chk_font.setChecked(_TEXT_STYLE_PREFS["font"])
@@ -674,6 +702,8 @@ class ApplyTextStyleDialog(QtWidgets.QDialog):
         self.chk_color.setChecked(_TEXT_STYLE_PREFS["color"])
         self.chk_buffer.setChecked(_TEXT_STYLE_PREFS["buffer"])
         self.chk_effects.setChecked(_TEXT_STYLE_PREFS["effects"])
+        self.chk_placement.setChecked(_TEXT_STYLE_PREFS["placement"])
+        self.chk_field.setChecked(_TEXT_STYLE_PREFS["field"])
         self.chk_clear_ddp.setChecked(_TEXT_STYLE_PREFS["clear_ddp"])
 
         aspect_layout.addWidget(self.chk_font, 0, 0)
@@ -681,7 +711,9 @@ class ApplyTextStyleDialog(QtWidgets.QDialog):
         aspect_layout.addWidget(self.chk_color, 1, 0)
         aspect_layout.addWidget(self.chk_buffer, 1, 1)
         aspect_layout.addWidget(self.chk_effects, 2, 0, 1, 2)
-        aspect_layout.addWidget(self.chk_clear_ddp, 3, 0, 1, 2)
+        aspect_layout.addWidget(self.chk_placement, 3, 0)
+        aspect_layout.addWidget(self.chk_field, 3, 1)
+        aspect_layout.addWidget(self.chk_clear_ddp, 4, 0, 1, 2)
         layout.addWidget(aspect_box)
 
         self.buttons = QtWidgets.QDialogButtonBox(
@@ -693,7 +725,8 @@ class ApplyTextStyleDialog(QtWidgets.QDialog):
         layout.addWidget(self.buttons)
 
         self.combo_style_db.currentIndexChanged.connect(self._on_style_db_changed)
-        self.radio_style_mgr.toggled.connect(self._sync_state)
+        self.radio_text_fmt.toggled.connect(self._on_source_kind_changed)
+        self.radio_label_settings.toggled.connect(self._on_source_kind_changed)
         self.radio_copied.toggled.connect(self._sync_state)
         self.style_list.selectionChanged.connect(self._sync_state)
         for chk in (
@@ -702,9 +735,11 @@ class ApplyTextStyleDialog(QtWidgets.QDialog):
             self.chk_color,
             self.chk_buffer,
             self.chk_effects,
+            self.chk_placement,
+            self.chk_field,
         ):
             chk.toggled.connect(self._sync_state)
-        self._sync_state()
+        self._on_source_kind_changed()
 
     def _current_style(self) -> QgsStyle | None:
         if not self._styles:
@@ -714,23 +749,68 @@ class ApplyTextStyleDialog(QtWidgets.QDialog):
             return self._styles[0]
         return self._styles[int(idx)]
 
+    def _auto_select_first_style(self) -> None:
+        if self.style_list.currentItemName():
+            return
+        view = self.style_list.findChild(QtWidgets.QListView, "viewSymbols")
+        if view is None:
+            view = self.style_list.findChild(QtWidgets.QAbstractItemView)
+        if view is not None and view.model() is not None and view.model().rowCount() > 0:
+            sm = view.selectionModel()
+            if sm is not None:
+                flags = (
+                    QtCore.QItemSelectionModel.SelectionFlag.ClearAndSelect
+                    | QtCore.QItemSelectionModel.SelectionFlag.Current
+                )
+                sm.setCurrentIndex(view.model().index(0, 0), flags)
+
     def _on_style_db_changed(self) -> None:
         style = self._current_style()
         if style is not None:
             self.style_list.setStyle(style)
+        self._auto_select_first_style()
         self._sync_state()
 
+    def _on_source_kind_changed(self) -> None:
+        if self.radio_text_fmt.isChecked():
+            self.style_list.setEntityType(style_text_format_entity())
+            self._auto_select_first_style()
+        elif self.radio_label_settings.isChecked():
+            self.style_list.setEntityType(style_label_settings_entity())
+            self._auto_select_first_style()
+        self._sync_state()
+
+    def _supports_label_behavior(self) -> bool:
+        if self.radio_label_settings.isChecked():
+            return True
+        if self.radio_copied.isChecked():
+            return isinstance(self._copied_format, QgsPalLayerSettings)
+        return False
+
     def _sync_state(self) -> None:
-        use_mgr = self.radio_style_mgr.isChecked()
+        use_mgr = self.radio_text_fmt.isChecked() or self.radio_label_settings.isChecked()
         self.style_list.setEnabled(use_mgr)
         self.combo_style_db.setEnabled(use_mgr)
-        has_source = (
-            bool(self.style_list.currentItemName()) if use_mgr else self._copied_format is not None
-        )
+
+        can_label_behavior = self._supports_label_behavior()
+        self.chk_placement.setEnabled(can_label_behavior)
+        self.chk_field.setEnabled(can_label_behavior)
+        tip = "" if can_label_behavior else "Available when using Label Settings or a Copied Rule"
+        self.chk_placement.setToolTip(tip)
+        self.chk_field.setToolTip(tip)
+
+        src = self.selected_format()
+        if src is not None:
+            self.lbl_source_summary.setText(f"Selected: {format_text_summary(src)}")
+        elif use_mgr:
+            self.lbl_source_summary.setText("Select a Style Manager item above.")
+        else:
+            self.lbl_source_summary.setText("No copied rule style available.")
+
         has_aspects = bool(self.selected_aspects())
         ok_btn = self.buttons.button(QtWidgets.QDialogButtonBox.StandardButton.Ok)
         if ok_btn is not None:
-            ok_btn.setEnabled(has_source and has_aspects)
+            ok_btn.setEnabled(src is not None and has_aspects)
 
     def selected_aspects(self) -> tuple[str, ...]:
         aspects: list[str] = []
@@ -744,18 +824,29 @@ class ApplyTextStyleDialog(QtWidgets.QDialog):
             aspects.append("buffer")
         if self.chk_effects.isChecked():
             aspects.append("effects")
+        if self._supports_label_behavior():
+            if self.chk_placement.isChecked():
+                aspects.append("placement")
+            if self.chk_field.isChecked():
+                aspects.append("field")
         return tuple(aspects)
 
     def clear_data_defined(self) -> bool:
         return self.chk_clear_ddp.isChecked()
 
-    def selected_format(self) -> QgsTextFormat | None:
+    def selected_format(self) -> QgsTextFormat | QgsPalLayerSettings | None:
         if self.radio_copied.isChecked():
-            return QgsTextFormat(self._copied_format) if self._copied_format is not None else None
+            if isinstance(self._copied_format, QgsPalLayerSettings):
+                return QgsPalLayerSettings(self._copied_format)
+            if self._copied_format is not None:
+                return QgsTextFormat(self._copied_format)
+            return None
         style = self._current_style()
         name = self.style_list.currentItemName()
         if style is None or not name:
             return None
+        if self.radio_label_settings.isChecked():
+            return style.labelSettings(name)
         return style.textFormat(name)
 
     def accept(self) -> None:
@@ -764,6 +855,8 @@ class ApplyTextStyleDialog(QtWidgets.QDialog):
         _TEXT_STYLE_PREFS["color"] = self.chk_color.isChecked()
         _TEXT_STYLE_PREFS["buffer"] = self.chk_buffer.isChecked()
         _TEXT_STYLE_PREFS["effects"] = self.chk_effects.isChecked()
+        _TEXT_STYLE_PREFS["placement"] = self.chk_placement.isChecked()
+        _TEXT_STYLE_PREFS["field"] = self.chk_field.isChecked()
         _TEXT_STYLE_PREFS["clear_ddp"] = self.chk_clear_ddp.isChecked()
         super().accept()
 

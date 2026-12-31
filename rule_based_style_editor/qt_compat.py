@@ -121,12 +121,22 @@ def geometry_type_label(geom_type) -> str:
     return "Any / Unknown"
 
 
+def _style_entity(attr_name: str):
+    """Return a QgsStyle entity enum member across QGIS 3 and 4."""
+    style_entity = getattr(QgsStyle, "StyleEntity", None)
+    if style_entity is not None and hasattr(style_entity, attr_name):
+        return getattr(style_entity, attr_name)
+    return getattr(QgsStyle, attr_name)
+
+
 def style_text_format_entity():
     """Return the QgsStyle entity enum for Text Formats across QGIS 3 and 4."""
-    style_entity = getattr(QgsStyle, "StyleEntity", None)
-    if style_entity is not None and hasattr(style_entity, "TextFormatEntity"):
-        return style_entity.TextFormatEntity
-    return QgsStyle.TextFormatEntity
+    return _style_entity("TextFormatEntity")
+
+
+def style_label_settings_entity():
+    """Return the QgsStyle entity enum for Label Settings across QGIS 3 and 4."""
+    return _style_entity("LabelSettingsEntity")
 
 
 def font_styles(family: str) -> list[str]:

@@ -21,6 +21,7 @@ from qgis.core import (
     QgsPalLayerSettings,
     QgsProperty,
     QgsPropertyCollection,
+    QgsReadWriteContext,
     QgsRuleBasedLabeling,
     QgsRuleBasedRenderer,
     QgsSymbol,
@@ -31,7 +32,7 @@ from qgis.core import (
     QgsVectorTileBasicRenderer,
     QgsVectorTileUtils,
 )
-from qgis.PyQt import QtCore, QtGui
+from qgis.PyQt import QtCore, QtGui, QtXml
 
 from .qt_compat import (
     font_styles,
@@ -59,85 +60,135 @@ _PAL_COLOR_PROPERTIES = (
     QgsPalLayerSettings.Property.ShapeStrokeColor,
 )
 
+
+def _pal_props(*names: str) -> tuple[Any, ...]:
+    """Return QgsPalLayerSettings.Property members available in the running QGIS version."""
+    prop_enum = QgsPalLayerSettings.Property
+    return tuple(getattr(prop_enum, n) for n in names if hasattr(prop_enum, n))
+
+
 _TEXT_FORMAT_ASPECT_PROPERTIES: dict[str, tuple[Any, ...]] = {
-    "font": (
-        QgsPalLayerSettings.Property.Family,
-        QgsPalLayerSettings.Property.FontStyle,
-        QgsPalLayerSettings.Property.Bold,
-        QgsPalLayerSettings.Property.Italic,
-        QgsPalLayerSettings.Property.Strikeout,
-        QgsPalLayerSettings.Property.Underline,
-        QgsPalLayerSettings.Property.FontCase,
-        QgsPalLayerSettings.Property.FontLetterSpacing,
-        QgsPalLayerSettings.Property.FontWordSpacing,
-        QgsPalLayerSettings.Property.FontStretchFactor,
-        QgsPalLayerSettings.Property.MultiLineHeight,
-        QgsPalLayerSettings.Property.TextOrientation,
-        QgsPalLayerSettings.Property.TabStopDistance,
+    "font": _pal_props(
+        "Family",
+        "FontStyle",
+        "Bold",
+        "Italic",
+        "Strikeout",
+        "Underline",
+        "FontCase",
+        "FontLetterSpacing",
+        "FontWordSpacing",
+        "FontStretchFactor",
+        "MultiLineHeight",
+        "TextOrientation",
+        "TabStopDistance",
     ),
-    "size": (
-        QgsPalLayerSettings.Property.Size,
-        QgsPalLayerSettings.Property.FontSizeUnit,
-        QgsPalLayerSettings.Property.FontMinPixel,
-        QgsPalLayerSettings.Property.FontMaxPixel,
-        QgsPalLayerSettings.Property.FontLimitPixel,
+    "size": _pal_props(
+        "Size",
+        "FontSizeUnit",
+        "FontMinPixel",
+        "FontMaxPixel",
+        "FontLimitPixel",
     ),
-    "color": (
-        QgsPalLayerSettings.Property.Color,
-        QgsPalLayerSettings.Property.FontOpacity,
-        QgsPalLayerSettings.Property.FontTransp,
-        QgsPalLayerSettings.Property.FontBlendMode,
+    "color": _pal_props("Color", "FontOpacity", "FontTransp", "FontBlendMode"),
+    "buffer": _pal_props(
+        "BufferDraw",
+        "BufferSize",
+        "BufferUnit",
+        "BufferColor",
+        "BufferOpacity",
+        "BufferTransp",
+        "BufferJoinStyle",
+        "BufferBlendMode",
     ),
-    "buffer": (
-        QgsPalLayerSettings.Property.BufferDraw,
-        QgsPalLayerSettings.Property.BufferSize,
-        QgsPalLayerSettings.Property.BufferUnit,
-        QgsPalLayerSettings.Property.BufferColor,
-        QgsPalLayerSettings.Property.BufferOpacity,
-        QgsPalLayerSettings.Property.BufferTransp,
-        QgsPalLayerSettings.Property.BufferJoinStyle,
-        QgsPalLayerSettings.Property.BufferBlendMode,
+    "effects": _pal_props(
+        "ShadowDraw",
+        "ShadowUnder",
+        "ShadowOffsetAngle",
+        "ShadowOffsetDist",
+        "ShadowOffsetUnits",
+        "ShadowRadius",
+        "ShadowRadiusUnits",
+        "ShadowOpacity",
+        "ShadowTransparency",
+        "ShadowScale",
+        "ShadowColor",
+        "ShadowBlendMode",
+        "ShapeDraw",
+        "ShapeKind",
+        "ShapeSizeType",
+        "ShapeSizeX",
+        "ShapeSizeY",
+        "ShapeSizeUnits",
+        "ShapeRotationType",
+        "ShapeRotation",
+        "ShapeOffset",
+        "ShapeOffsetUnits",
+        "ShapeRadii",
+        "ShapeRadiiUnits",
+        "ShapeOpacity",
+        "ShapeTransparency",
+        "ShapeBlendMode",
+        "ShapeFillColor",
+        "ShapeStrokeColor",
+        "ShapeStrokeWidth",
+        "ShapeStrokeWidthUnits",
+        "ShapeJoinStyle",
+        "ShapeSVGFile",
+        "MaskEnabled",
+        "MaskBufferSize",
+        "MaskBufferUnit",
+        "MaskOpacity",
+        "MaskJoinStyle",
     ),
-    "effects": (
-        QgsPalLayerSettings.Property.ShadowDraw,
-        QgsPalLayerSettings.Property.ShadowUnder,
-        QgsPalLayerSettings.Property.ShadowOffsetAngle,
-        QgsPalLayerSettings.Property.ShadowOffsetDist,
-        QgsPalLayerSettings.Property.ShadowOffsetUnits,
-        QgsPalLayerSettings.Property.ShadowRadius,
-        QgsPalLayerSettings.Property.ShadowRadiusUnits,
-        QgsPalLayerSettings.Property.ShadowOpacity,
-        QgsPalLayerSettings.Property.ShadowTransparency,
-        QgsPalLayerSettings.Property.ShadowScale,
-        QgsPalLayerSettings.Property.ShadowColor,
-        QgsPalLayerSettings.Property.ShadowBlendMode,
-        QgsPalLayerSettings.Property.ShapeDraw,
-        QgsPalLayerSettings.Property.ShapeKind,
-        QgsPalLayerSettings.Property.ShapeSizeType,
-        QgsPalLayerSettings.Property.ShapeSizeX,
-        QgsPalLayerSettings.Property.ShapeSizeY,
-        QgsPalLayerSettings.Property.ShapeSizeUnits,
-        QgsPalLayerSettings.Property.ShapeRotationType,
-        QgsPalLayerSettings.Property.ShapeRotation,
-        QgsPalLayerSettings.Property.ShapeOffset,
-        QgsPalLayerSettings.Property.ShapeOffsetUnits,
-        QgsPalLayerSettings.Property.ShapeRadii,
-        QgsPalLayerSettings.Property.ShapeRadiiUnits,
-        QgsPalLayerSettings.Property.ShapeOpacity,
-        QgsPalLayerSettings.Property.ShapeTransparency,
-        QgsPalLayerSettings.Property.ShapeBlendMode,
-        QgsPalLayerSettings.Property.ShapeFillColor,
-        QgsPalLayerSettings.Property.ShapeStrokeColor,
-        QgsPalLayerSettings.Property.ShapeStrokeWidth,
-        QgsPalLayerSettings.Property.ShapeStrokeWidthUnits,
-        QgsPalLayerSettings.Property.ShapeJoinStyle,
-        QgsPalLayerSettings.Property.ShapeSVGFile,
-        QgsPalLayerSettings.Property.MaskEnabled,
-        QgsPalLayerSettings.Property.MaskBufferSize,
-        QgsPalLayerSettings.Property.MaskBufferUnit,
-        QgsPalLayerSettings.Property.MaskOpacity,
-        QgsPalLayerSettings.Property.MaskJoinStyle,
+    "placement": _pal_props(
+        "LabelDistance",
+        "DistanceUnits",
+        "OffsetXY",
+        "OffsetUnits",
+        "OffsetQuad",
+        "OffsetRotation",
+        "PositionX",
+        "PositionY",
+        "PositionPoint",
+        "LabelRotation",
+        "PredefinedPositionOrder",
+        "Priority",
+        "ZIndex",
+        "AlwaysShow",
+        "Show",
+        "RepeatDistance",
+        "RepeatDistanceUnit",
+        "OverrunDistance",
+        "AutoWrapLength",
+        "MultiLineWrapChar",
+        "MultiLineAlignment",
+        "IsObstacle",
+        "ObstacleFactor",
+        "CentroidWhole",
+        "PolygonLabelOutside",
+        "LabelAllParts",
+        "CurvedCharAngleInOut",
+        "LinePlacementOptions",
+        "AllowDegradedPlacement",
+        "OverlapHandling",
+        "WhitespaceCollisionHandling",
+        "LabelMarginDistance",
+        "LineAnchorPercent",
+        "LineAnchorType",
+        "LineAnchorClipping",
+        "LineAnchorTextPoint",
+        "CalloutDraw",
+        "DirSymbDraw",
+        "DirSymbLeft",
+        "DirSymbRight",
+        "DirSymbPlacement",
+        "DirSymbReverse",
+        "RemoveDuplicateLabels",
+        "RemoveDuplicateLabelDistance",
+        "MaximumDistance",
     ),
+    "field": _pal_props("NumFormat", "NumDecimals", "NumPlusSign"),
 }
 
 
@@ -422,13 +473,15 @@ def _label_icon(settings) -> QtGui.QIcon | None:
 
 
 def _label_summary(settings) -> str:
-    """Return a concise font/color/opacity summary for QgsPalLayerSettings."""
+    """Return a concise font/size/color/opacity/buffer summary for QgsPalLayerSettings."""
     try:
         fmt = settings.format()
+        family = fmt.font().family() or "Default"
+        size = fmt.size()
         color = fmt.color()
         opacity_pct = round(fmt.opacity() * 100)
-        size = fmt.size()
-        return f"{color.name()} · {opacity_pct}% · {size:g}"
+        buf_suffix = " · buf" if fmt.buffer().enabled() else ""
+        return f"{family} · {size:g} · {color.name()} · {opacity_pct}%{buf_suffix}"
     except Exception:
         return "Label"
 
@@ -702,7 +755,7 @@ class BaseRuleAdapter:
         self,
         layer,
         uids: Iterable[str],
-        source_format: QgsTextFormat,
+        source_format: QgsTextFormat | QgsPalLayerSettings,
         aspects: Iterable[str],
         clear_data_defined: bool = True,
         iface=None,
@@ -755,6 +808,9 @@ class BaseRuleAdapter:
 
     def set_rule_text_format(self, layer, uid: str, text_format, iface=None) -> bool:
         return False
+
+    def get_rule_label_settings(self, layer, uid: str) -> QgsPalLayerSettings | None:
+        return None
 
 
 class _BaseVectorTileAdapter(BaseRuleAdapter):
@@ -1272,13 +1328,18 @@ def _mutate_label_color(
             buf.setColor(color_fn(buf.color()))
             fmt.setBuffer(buf)
 
+    color_props = (
+        (QgsPalLayerSettings.Property.Color,)
+        if spec.get("kind") == "set"
+        else _PAL_COLOR_PROPERTIES
+    )
     fddp = fmt.dataDefinedProperties()
-    if _transform_property_collection(fddp, _PAL_COLOR_PROPERTIES, spec):
+    if _transform_property_collection(fddp, color_props, spec):
         fmt.setDataDefinedProperties(fddp)
     out.setFormat(fmt)
 
     sddp = out.dataDefinedProperties()
-    if _transform_property_collection(sddp, _PAL_COLOR_PROPERTIES, spec):
+    if _transform_property_collection(sddp, color_props, spec):
         out.setDataDefinedProperties(sddp)
     return out
 
@@ -1416,19 +1477,63 @@ def _mutate_label_size(
     return out, changed
 
 
+def _pal_settings_xml(settings: QgsPalLayerSettings) -> str:
+    """Serialize *settings* to XML for accurate no-op equality detection."""
+    doc = QtXml.QDomDocument()
+    elem = settings.writeXml(doc, QgsReadWriteContext())
+    doc.appendChild(elem)
+    return doc.toString()
+
+
 def _mutate_label_text_format(
     settings: QgsPalLayerSettings,
-    source_format: QgsTextFormat,
+    source: QgsTextFormat | QgsPalLayerSettings,
     aspects: Iterable[str],
     clear_data_defined: bool = True,
 ) -> tuple[QgsPalLayerSettings, bool]:
-    """Copy selected aspects (font, size, color, buffer, effects) from *source_format*."""
+    """Copy selected aspects (text format and/or label placement/field) from *source*."""
     chosen = [a for a in _TEXT_FORMAT_ASPECT_PROPERTIES if a in set(aspects)]
-    out = QgsPalLayerSettings(settings)
     if not chosen:
-        return out, False
+        return QgsPalLayerSettings(settings), False
 
-    fmt = out.format()
+    if isinstance(source, QgsPalLayerSettings):
+        src_settings: QgsPalLayerSettings | None = source
+        source_format = src_settings.format()
+        src_sddp = src_settings.dataDefinedProperties()
+    else:
+        src_settings = None
+        source_format = source
+        src_sddp = None
+
+    if "placement" in chosen and src_settings is not None:
+        out = QgsPalLayerSettings(src_settings)
+        out.layerType = settings.layerType
+        out.scaleVisibility = settings.scaleVisibility
+        out.minimumScale = settings.minimumScale
+        out.maximumScale = settings.maximumScale
+        out.setFormat(QgsTextFormat(settings.format()))
+        out.setDataDefinedProperties(QgsPropertyCollection(settings.dataDefinedProperties()))
+        if "field" not in chosen:
+            out.fieldName = settings.fieldName
+            out.isExpression = settings.isExpression
+            out.drawLabels = settings.drawLabels
+            out.formatNumbers = settings.formatNumbers
+            out.decimals = settings.decimals
+            out.plusSign = settings.plusSign
+            out.substitutions = settings.substitutions
+            out.useSubstitutions = settings.useSubstitutions
+    else:
+        out = QgsPalLayerSettings(settings)
+        if "field" in chosen and src_settings is not None:
+            out.fieldName = src_settings.fieldName
+            out.isExpression = src_settings.isExpression
+            out.formatNumbers = src_settings.formatNumbers
+            out.decimals = src_settings.decimals
+            out.plusSign = src_settings.plusSign
+            out.substitutions = src_settings.substitutions
+            out.useSubstitutions = src_settings.useSubstitutions
+
+    fmt = QgsTextFormat(out.format())
     apply_size = "size" in chosen
 
     if "font" in chosen:
@@ -1482,25 +1587,27 @@ def _mutate_label_text_format(
         fmt.setBackground(source_format.background())
         fmt.setMask(source_format.mask())
 
-    src_ddp = source_format.dataDefinedProperties()
+    src_fddp = source_format.dataDefinedProperties()
     fddp = fmt.dataDefinedProperties()
     sddp = out.dataDefinedProperties()
-    sddp_changed = False
     for aspect in chosen:
         keys = _TEXT_FORMAT_ASPECT_PROPERTIES[aspect]
-        if clear_data_defined:
-            sddp_changed |= _clear_ddp_keys(sddp, keys)
         for key in keys:
-            if src_ddp.isActive(key):
-                fddp.setProperty(key, QgsProperty(src_ddp.property(key)))
+            if src_fddp.isActive(key):
+                fddp.setProperty(key, QgsProperty(src_fddp.property(key)))
             elif clear_data_defined and fddp.isActive(key):
                 fddp.setProperty(key, QgsProperty())
-    fmt.setDataDefinedProperties(fddp)
-    if sddp_changed:
-        out.setDataDefinedProperties(sddp)
 
+            if src_sddp is not None and src_sddp.isActive(key):
+                sddp.setProperty(key, QgsProperty(src_sddp.property(key)))
+            elif clear_data_defined and sddp.isActive(key):
+                sddp.setProperty(key, QgsProperty())
+    fmt.setDataDefinedProperties(fddp)
+    out.setDataDefinedProperties(sddp)
     out.setFormat(fmt)
-    return out, True
+
+    changed = _pal_settings_xml(out) != _pal_settings_xml(settings)
+    return out, changed
 
 
 class _LabelingBulkMixin:
@@ -1550,12 +1657,12 @@ class _LabelingBulkMixin:
         self,
         layer,
         uids: Iterable[str],
-        source_format: QgsTextFormat,
+        source_format: QgsTextFormat | QgsPalLayerSettings,
         aspects: Iterable[str],
         clear_data_defined: bool = True,
         iface=None,
     ) -> bool:
-        """Apply selected text format aspects from *source_format* across rules."""
+        """Apply selected style/label aspects from *source_format* across rules."""
         if source_format is None:
             return False
         aspect_tuple = tuple(aspects)
@@ -1621,6 +1728,16 @@ class VectorTileLabelingAdapter(_LabelingBulkMixin, _BaseVectorTileAdapter):
 
         return self._mutate_styles(layer, uids, _mut, iface=iface)
 
+    def get_rule_label_settings(self, layer, uid: str) -> QgsPalLayerSettings | None:
+        container = self._get_container(layer)
+        if container is None:
+            return None
+        styles = list(container.styles())
+        indices = self._parse_indices([uid], len(styles))
+        if not indices:
+            return None
+        return QgsPalLayerSettings(styles[indices[0]].labelSettings())
+
     def get_rule_text_format(self, layer, uid: str):
         container = self._get_container(layer)
         if container is None:
@@ -1629,7 +1746,7 @@ class VectorTileLabelingAdapter(_LabelingBulkMixin, _BaseVectorTileAdapter):
         indices = self._parse_indices([uid], len(styles))
         if not indices:
             return None
-        return styles[indices[0]].labelSettings().format()
+        return QgsTextFormat(styles[indices[0]].labelSettings().format())
 
     def set_rule_text_format(self, layer, uid: str, text_format, iface=None) -> bool:
         if text_format is None:
@@ -2324,11 +2441,26 @@ class RuleBasedVectorLabelingAdapter(_LabelingBulkMixin, _BaseRuleBasedVectorAda
             preset_signature=f"rbl|{key}|{name}",
         )
 
-    def bulk_set_opacity(self, layer, uids: Iterable[str], opacity: float, iface=None) -> bool:
+    def _expand_group_uids(self, root, uids: Iterable[str]) -> set[str]:
+        """Expand any selected Group rule (settings is None) to its child rule UIDs."""
         target = set(uids)
+        expanded = set(target)
+
+        def _collect_descendants(rule) -> None:
+            for child in rule.children():
+                expanded.add(child.ruleKey())
+                _collect_descendants(child)
+
+        for rule, key, *_ in self._iter_rules(root):
+            if key in target and rule.settings() is None:
+                _collect_descendants(rule)
+        return expanded
+
+    def bulk_set_opacity(self, layer, uids: Iterable[str], opacity: float, iface=None) -> bool:
         clamped = max(0.0, min(1.0, float(opacity)))
 
         def _mut(root):
+            target = self._expand_group_uids(root, uids)
             changed = False
             for rule, key, *_ in self._iter_rules(root):
                 if key not in target or rule.settings() is None:
@@ -2347,10 +2479,10 @@ class RuleBasedVectorLabelingAdapter(_LabelingBulkMixin, _BaseRuleBasedVectorAda
         opacity: float | None = None,
         iface=None,
     ) -> bool:
-        target = set(uids)
         clamped_op = max(0.0, min(1.0, float(opacity))) if opacity is not None else None
 
         def _mut(root):
+            target = self._expand_group_uids(root, uids)
             changed = False
             for rule, key, *_ in self._iter_rules(root):
                 if key not in target or rule.settings() is None:
@@ -2406,9 +2538,8 @@ class RuleBasedVectorLabelingAdapter(_LabelingBulkMixin, _BaseRuleBasedVectorAda
         return self._apply_label_color(layer, uids, spec=spec, opacity=opacity, iface=iface)
 
     def _mutate_label_settings(self, layer, uids: Iterable[str], mutator, iface=None) -> bool:
-        target = set(uids)
-
         def _mut(root):
+            target = self._expand_group_uids(root, uids)
             changed = False
             for rule, key, *_ in self._iter_rules(root):
                 settings = rule.settings()
@@ -2421,6 +2552,19 @@ class RuleBasedVectorLabelingAdapter(_LabelingBulkMixin, _BaseRuleBasedVectorAda
             return changed
 
         return self._mutate_container(layer, _mut, iface=iface)
+
+    def get_rule_label_settings(self, layer, uid: str) -> QgsPalLayerSettings | None:
+        container = self._get_container(layer)
+        if container is None:
+            return None
+        root = container.rootRule()
+        self._ensure_rule_keys(root)
+        for rule, key, *_ in self._iter_rules(root):
+            if key == uid:
+                settings = rule.settings()
+                if settings is not None:
+                    return QgsPalLayerSettings(settings)
+        return None
 
     def get_rule_text_format(self, layer, uid: str):
         container = self._get_container(layer)

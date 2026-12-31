@@ -27,6 +27,7 @@ class BulkEditSection(QtWidgets.QWidget):
         self._preview_snapshot = None
         self._preview_layer = None
         self._preview_adapter = None
+        self._font_sync_key: tuple[str, str] | None = None
 
         self._hsl_timer = QtCore.QTimer(self)
         self._hsl_timer.setSingleShot(True)
@@ -178,6 +179,7 @@ class BulkEditSection(QtWidgets.QWidget):
         font_row.setContentsMargins(0, 0, 0, 0)
         font_row.setSpacing(4)
         self.combo_font_family = QtWidgets.QFontComboBox()
+        self.combo_font_family.setCurrentFont(QtWidgets.QApplication.font())
         self.combo_font_family.setSizeAdjustPolicy(
             QtWidgets.QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
         )
@@ -188,9 +190,9 @@ class BulkEditSection(QtWidgets.QWidget):
         font_row.addWidget(self.btn_apply_font)
         ls_vbox.addLayout(font_row)
 
-        text_row = QtWidgets.QHBoxLayout()
-        text_row.setContentsMargins(0, 0, 0, 0)
-        text_row.setSpacing(4)
+        size_row = QtWidgets.QHBoxLayout()
+        size_row.setContentsMargins(0, 0, 0, 0)
+        size_row.setSpacing(4)
         self.spin_font_size_factor = QgsDoubleSpinBox()
         self.spin_font_size_factor.setShowClearButton(False)
         self.spin_font_size_factor.setRange(0.1, 10.0)
@@ -199,19 +201,23 @@ class BulkEditSection(QtWidgets.QWidget):
         self.spin_font_size_factor.setPrefix("Size ×")
         self.btn_scale_font_size = QtWidgets.QPushButton("Scale Size")
         self.btn_scale_font_size.clicked.connect(self._apply_font_size_scale)
+        size_row.addWidget(self.spin_font_size_factor)
+        size_row.addWidget(self.btn_scale_font_size)
+        size_row.addStretch(1)
+        ls_vbox.addLayout(size_row)
+
+        style_row = QtWidgets.QHBoxLayout()
+        style_row.setContentsMargins(0, 0, 0, 0)
+        style_row.setSpacing(4)
         self.btn_copy_text_style = QtWidgets.QPushButton("Copy Style")
-        self.btn_copy_text_style.setToolTip(
-            "Copy text format from the first selected rule for Apply Text Style..."
-        )
+        self.btn_copy_text_style.setToolTip("Copy label & text style from the first selected rule")
         self.btn_copy_text_style.clicked.connect(self._panel.copy_selected_text_style)
-        self.btn_apply_text_style = QtWidgets.QPushButton("Apply Text Style...")
+        self.btn_apply_text_style = QtWidgets.QPushButton("Apply Label / Text Style...")
         self.btn_apply_text_style.clicked.connect(self._panel.open_text_style_dialog)
-        text_row.addWidget(self.spin_font_size_factor)
-        text_row.addWidget(self.btn_scale_font_size)
-        text_row.addWidget(self.btn_copy_text_style)
-        text_row.addWidget(self.btn_apply_text_style)
-        text_row.addStretch(1)
-        ls_vbox.addLayout(text_row)
+        style_row.addWidget(self.btn_copy_text_style)
+        style_row.addWidget(self.btn_apply_text_style)
+        style_row.addStretch(1)
+        ls_vbox.addLayout(style_row)
 
         layout.addWidget(self.label_style_container)
         return page
@@ -434,6 +440,17 @@ class BulkEditSection(QtWidgets.QWidget):
         self.btn_buffer_off.setVisible(adapter.supports_label_buffer)
         self.label_style_container.setVisible(adapter.is_labeling)
         self.btn_copy_text_style.setEnabled(adapter.is_labeling and sel_count > 0)
+        if adapter.is_labeling and is_layer_alive(self._panel._current_layer):
+            sync_key = (self._panel._current_layer.id(), adapter.mode_id)
+            if self._font_sync_key != sync_key:
+                self._font_sync_key = sync_key
+                for rec in self._panel._all_records:
+                    fmt = adapter.get_rule_text_format(self._panel._current_layer, rec.uid)
+                    if fmt is not None and fmt.font().family():
+                        self.combo_font_family.blockSignals(True)
+                        self.combo_font_family.setCurrentFont(fmt.font())
+                        self.combo_font_family.blockSignals(False)
+                        break
 
         style_icon = (
             "propertyicons/labels.svg" if adapter.is_labeling else "propertyicons/symbology.svg"
@@ -472,6 +489,7 @@ class BulkEditSection(QtWidgets.QWidget):
         self._preview_snapshot = None
         self._preview_layer = None
         self._preview_adapter = None
+        self._font_sync_key: tuple[str, str] | None = None
 
     # ----------------------------------------------------------- Style & Zoom
     def _apply_zoom(self) -> None:
