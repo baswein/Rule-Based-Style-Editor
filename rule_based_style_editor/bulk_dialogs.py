@@ -182,7 +182,7 @@ class SymbolStyleDialog(QtWidgets.QDialog):
         if supports_width:
             form.addRow(self.chk_width, self.spin_width_factor)
 
-        # Label buffer toggle
+        # Label buffer & HTML formatting toggles
         self.chk_buffer = QtWidgets.QCheckBox("Set label text buffer:")
         self.combo_buffer = QtWidgets.QComboBox()
         self.combo_buffer.addItem("Enable buffer", True)
@@ -192,6 +192,16 @@ class SymbolStyleDialog(QtWidgets.QDialog):
         self.chk_buffer.toggled.connect(self.combo_buffer.setEnabled)
         if supports_buffer:
             form.addRow(self.chk_buffer, self.combo_buffer)
+
+        self.chk_html = QtWidgets.QCheckBox("Set Allow HTML formatting:")
+        self.combo_html = QtWidgets.QComboBox()
+        self.combo_html.addItem("Enable HTML formatting", True)
+        self.combo_html.addItem("Disable HTML formatting", False)
+        self.combo_html.setEnabled(False)
+        self.chk_html.setEnabled(supports_buffer)
+        self.chk_html.toggled.connect(self.combo_html.setEnabled)
+        if supports_buffer:
+            form.addRow(self.chk_html, self.combo_html)
 
         layout.addLayout(form)
         self._sync_color_picker()
@@ -218,6 +228,7 @@ class SymbolStyleDialog(QtWidgets.QDialog):
             "buffer_enabled": (
                 self.combo_buffer.currentData() if self.chk_buffer.isChecked() else None
             ),
+            "html_enabled": self.combo_html.currentData() if self.chk_html.isChecked() else None,
         }
 
 
@@ -563,6 +574,7 @@ _TEXT_STYLE_PREFS: dict[str, bool] = {
     "color": False,
     "buffer": False,
     "effects": False,
+    "html": False,
     "placement": False,
     "field": False,
     "clear_ddp": True,
@@ -693,6 +705,7 @@ class ApplyTextStyleDialog(QtWidgets.QDialog):
         self.chk_color = QtWidgets.QCheckBox("Color && opacity")
         self.chk_buffer = QtWidgets.QCheckBox("Buffer")
         self.chk_effects = QtWidgets.QCheckBox("Shadow, background && mask")
+        self.chk_html = QtWidgets.QCheckBox("Allow HTML formatting")
         self.chk_placement = QtWidgets.QCheckBox("Placement, priority && overlap")
         self.chk_field = QtWidgets.QCheckBox("Label field / expression")
         self.chk_clear_ddp = QtWidgets.QCheckBox("Clear conflicting data-defined overrides")
@@ -702,6 +715,7 @@ class ApplyTextStyleDialog(QtWidgets.QDialog):
         self.chk_color.setChecked(_TEXT_STYLE_PREFS["color"])
         self.chk_buffer.setChecked(_TEXT_STYLE_PREFS["buffer"])
         self.chk_effects.setChecked(_TEXT_STYLE_PREFS["effects"])
+        self.chk_html.setChecked(_TEXT_STYLE_PREFS["html"])
         self.chk_placement.setChecked(_TEXT_STYLE_PREFS["placement"])
         self.chk_field.setChecked(_TEXT_STYLE_PREFS["field"])
         self.chk_clear_ddp.setChecked(_TEXT_STYLE_PREFS["clear_ddp"])
@@ -710,7 +724,8 @@ class ApplyTextStyleDialog(QtWidgets.QDialog):
         aspect_layout.addWidget(self.chk_size, 0, 1)
         aspect_layout.addWidget(self.chk_color, 1, 0)
         aspect_layout.addWidget(self.chk_buffer, 1, 1)
-        aspect_layout.addWidget(self.chk_effects, 2, 0, 1, 2)
+        aspect_layout.addWidget(self.chk_effects, 2, 0)
+        aspect_layout.addWidget(self.chk_html, 2, 1)
         aspect_layout.addWidget(self.chk_placement, 3, 0)
         aspect_layout.addWidget(self.chk_field, 3, 1)
         aspect_layout.addWidget(self.chk_clear_ddp, 4, 0, 1, 2)
@@ -735,6 +750,7 @@ class ApplyTextStyleDialog(QtWidgets.QDialog):
             self.chk_color,
             self.chk_buffer,
             self.chk_effects,
+            self.chk_html,
             self.chk_placement,
             self.chk_field,
         ):
@@ -824,6 +840,8 @@ class ApplyTextStyleDialog(QtWidgets.QDialog):
             aspects.append("buffer")
         if self.chk_effects.isChecked():
             aspects.append("effects")
+        if self.chk_html.isChecked():
+            aspects.append("html")
         if self._supports_label_behavior():
             if self.chk_placement.isChecked():
                 aspects.append("placement")
@@ -855,6 +873,7 @@ class ApplyTextStyleDialog(QtWidgets.QDialog):
         _TEXT_STYLE_PREFS["color"] = self.chk_color.isChecked()
         _TEXT_STYLE_PREFS["buffer"] = self.chk_buffer.isChecked()
         _TEXT_STYLE_PREFS["effects"] = self.chk_effects.isChecked()
+        _TEXT_STYLE_PREFS["html"] = self.chk_html.isChecked()
         _TEXT_STYLE_PREFS["placement"] = self.chk_placement.isChecked()
         _TEXT_STYLE_PREFS["field"] = self.chk_field.isChecked()
         _TEXT_STYLE_PREFS["clear_ddp"] = self.chk_clear_ddp.isChecked()

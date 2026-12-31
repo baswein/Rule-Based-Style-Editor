@@ -1162,6 +1162,10 @@ class RuleEditorDockWidget(QgsDockWidget):
                 changed |= self._adapter.bulk_set_label_buffer(
                     self._current_layer, uids, vals["buffer_enabled"], iface=self._iface
                 )
+            if vals.get("html_enabled") is not None and self._adapter.is_labeling:
+                changed |= self._adapter.bulk_set_label_html(
+                    self._current_layer, uids, vals["html_enabled"], iface=self._iface
+                )
             return changed
 
         self._run_mutation(_apply)

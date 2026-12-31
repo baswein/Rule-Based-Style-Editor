@@ -189,6 +189,7 @@ _TEXT_FORMAT_ASPECT_PROPERTIES: dict[str, tuple[Any, ...]] = {
         "MaximumDistance",
     ),
     "field": _pal_props("NumFormat", "NumDecimals", "NumPlusSign"),
+    "html": (),
 }
 
 
@@ -473,7 +474,7 @@ def _label_icon(settings) -> QtGui.QIcon | None:
 
 
 def _label_summary(settings) -> str:
-    """Return a concise font/size/color/opacity/buffer summary for QgsPalLayerSettings."""
+    """Return a concise font/size/color/opacity/buffer/HTML summary for QgsPalLayerSettings."""
     try:
         fmt = settings.format()
         family = fmt.font().family() or "Default"
@@ -481,7 +482,8 @@ def _label_summary(settings) -> str:
         color = fmt.color()
         opacity_pct = round(fmt.opacity() * 100)
         buf_suffix = " · buf" if fmt.buffer().enabled() else ""
-        return f"{family} · {size:g} · {color.name()} · {opacity_pct}%{buf_suffix}"
+        html_suffix = " · html" if fmt.allowHtmlFormatting() else ""
+        return f"{family} · {size:g} · {color.name()} · {opacity_pct}%{buf_suffix}{html_suffix}"
     except Exception:
         return "Label"
 
@@ -760,6 +762,9 @@ class BaseRuleAdapter:
         clear_data_defined: bool = True,
         iface=None,
     ) -> bool:
+        return False
+
+    def bulk_set_label_html(self, layer, uids: Iterable[str], enabled: bool, iface=None) -> bool:
         return False
 
     def bulk_replace_filter(
@@ -1359,6 +1364,19 @@ def _mutate_label_buffer(
     return out, True
 
 
+def _mutate_label_html(
+    settings: QgsPalLayerSettings, enabled: bool
+) -> tuple[QgsPalLayerSettings, bool]:
+    """Return (updated_settings, changed) after toggling Allow HTML formatting."""
+    out = QgsPalLayerSettings(settings)
+    fmt = out.format()
+    if bool(fmt.allowHtmlFormatting()) == bool(enabled):
+        return out, False
+    fmt.setAllowHtmlFormatting(bool(enabled))
+    out.setFormat(fmt)
+    return out, True
+
+
 def _clear_ddp_keys(ddp: QgsPropertyCollection, keys: Iterable[Any]) -> bool:
     """Clear active properties matching *keys* in *ddp*."""
     changed = False
@@ -1553,7 +1571,6 @@ def _mutate_label_text_format(
         fmt.setCapitalization(source_format.capitalization())
         fmt.setStretchFactor(source_format.stretchFactor())
         fmt.setOrientation(source_format.orientation())
-        fmt.setAllowHtmlFormatting(source_format.allowHtmlFormatting())
         fmt.setLineHeight(source_format.lineHeight())
         fmt.setLineHeightUnit(source_format.lineHeightUnit())
         fmt.setTabStopDistance(source_format.tabStopDistance())
@@ -1586,6 +1603,9 @@ def _mutate_label_text_format(
         fmt.setShadow(source_format.shadow())
         fmt.setBackground(source_format.background())
         fmt.setMask(source_format.mask())
+
+    if "html" in chosen:
+        fmt.setAllowHtmlFormatting(source_format.allowHtmlFormatting())
 
     src_fddp = source_format.dataDefinedProperties()
     fddp = fmt.dataDefinedProperties()
@@ -1620,6 +1640,12 @@ class _LabelingBulkMixin:
         """Toggle text buffer on selected labeling rules."""
         return self._mutate_label_settings(
             layer, uids, lambda s: _mutate_label_buffer(s, enabled), iface=iface
+        )
+
+    def bulk_set_label_html(self, layer, uids: Iterable[str], enabled: bool, iface=None) -> bool:
+        """Toggle Allow HTML formatting on selected labeling rules."""
+        return self._mutate_label_settings(
+            layer, uids, lambda s: _mutate_label_html(s, enabled), iface=iface
         )
 
     def bulk_set_label_font(

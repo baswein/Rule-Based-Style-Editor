@@ -444,9 +444,12 @@ class TestVectorTileAdapters(unittest.TestCase):
             self.lbl_adp.bulk_set_label_font(self.layer, ["0"], "Courier", clear_data_defined=True)
         )
         self.assertTrue(self.lbl_adp.bulk_scale_label_size(self.layer, ["0"], 1.5))
+        self.assertTrue(self.lbl_adp.bulk_set_label_html(self.layer, ["0"], True))
+        self.assertFalse(self.lbl_adp.bulk_set_label_html(self.layer, ["0"], True))
         vt_fmt = self.lbl_adp.get_rule_text_format(self.layer, "0")
         self.assertEqual(vt_fmt.font().family(), "Courier")
         self.assertGreater(vt_fmt.size(), 10.0)
+        self.assertTrue(vt_fmt.allowHtmlFormatting())
 
 
 class TestRuleBasedVectorAdapter(unittest.TestCase):
@@ -1241,6 +1244,35 @@ class TestRuleBasedVectorLabelingAdapter(unittest.TestCase):
             dock.undo()
             self.assertAlmostEqual(
                 self.adp.get_rule_text_format(self.layer, mw_uid).size(), 18.0, places=2
+            )
+
+            # HTML On/Off buttons and Font aspect preserving existing allowHtmlFormatting
+            self.assertFalse(dock.bulk_section.btn_html_on.isHidden())
+            dock.bulk_section.btn_html_on.click()
+            self.assertTrue(self.adp.get_rule_text_format(self.layer, mw_uid).allowHtmlFormatting())
+            self.assertTrue(
+                self.adp.bulk_apply_text_format(
+                    self.layer, [mw_uid], src, ("font",), clear_data_defined=True
+                )
+            )
+            # Applying Font must NOT overwrite allowHtmlFormatting when html aspect is unchecked
+            self.assertTrue(self.adp.get_rule_text_format(self.layer, mw_uid).allowHtmlFormatting())
+            # Explicitly applying html aspect DOES copy allowHtmlFormatting from src (False)
+            self.assertTrue(
+                dock._run_mutation(
+                    lambda: self.adp.bulk_apply_text_format(
+                        self.layer, [mw_uid], src, ("html",), clear_data_defined=True
+                    )
+                )
+            )
+            self.assertFalse(
+                self.adp.get_rule_text_format(self.layer, mw_uid).allowHtmlFormatting()
+            )
+            dock.undo()
+            self.assertTrue(self.adp.get_rule_text_format(self.layer, mw_uid).allowHtmlFormatting())
+            dock.bulk_section.btn_html_off.click()
+            self.assertFalse(
+                self.adp.get_rule_text_format(self.layer, mw_uid).allowHtmlFormatting()
             )
 
             # Configure a Label Settings source with distinct placement, priority & fieldName

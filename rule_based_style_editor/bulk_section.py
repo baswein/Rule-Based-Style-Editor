@@ -130,7 +130,7 @@ class BulkEditSection(QtWidgets.QWidget):
         op_row.addWidget(self.btn_apply_opacity)
         layout.addLayout(op_row)
 
-        # Color (native QgsColorButton), Width, and Label Buffer rows
+        # Color (native QgsColorButton), Width, and Label toggle rows
         color_row = QtWidgets.QHBoxLayout()
         color_row.setSpacing(4)
         self.btn_color_picker = QgsColorButton()
@@ -142,17 +142,29 @@ class BulkEditSection(QtWidgets.QWidget):
         self.btn_apply_color.clicked.connect(
             lambda: self._apply_picked_color(self.btn_color_picker.color())
         )
+        color_row.addWidget(self.btn_color_picker)
+        color_row.addWidget(self.btn_apply_color)
+        color_row.addStretch(1)
+        layout.addLayout(color_row)
+
+        label_toggles_row = QtWidgets.QHBoxLayout()
+        label_toggles_row.setSpacing(4)
         self.btn_buffer_on = QtWidgets.QPushButton("Buffer On")
         self.btn_buffer_on.clicked.connect(lambda: self._apply_label_buffer(True))
         self.btn_buffer_off = QtWidgets.QPushButton("Buffer Off")
         self.btn_buffer_off.clicked.connect(lambda: self._apply_label_buffer(False))
-
-        color_row.addWidget(self.btn_color_picker)
-        color_row.addWidget(self.btn_apply_color)
-        color_row.addWidget(self.btn_buffer_on)
-        color_row.addWidget(self.btn_buffer_off)
-        color_row.addStretch(1)
-        layout.addLayout(color_row)
+        self.btn_html_on = QtWidgets.QPushButton("HTML On")
+        self.btn_html_on.setToolTip("Enable Allow HTML formatting on selected label rules")
+        self.btn_html_on.clicked.connect(lambda: self._apply_label_html(True))
+        self.btn_html_off = QtWidgets.QPushButton("HTML Off")
+        self.btn_html_off.setToolTip("Disable Allow HTML formatting on selected label rules")
+        self.btn_html_off.clicked.connect(lambda: self._apply_label_html(False))
+        label_toggles_row.addWidget(self.btn_buffer_on)
+        label_toggles_row.addWidget(self.btn_buffer_off)
+        label_toggles_row.addWidget(self.btn_html_on)
+        label_toggles_row.addWidget(self.btn_html_off)
+        label_toggles_row.addStretch(1)
+        layout.addLayout(label_toggles_row)
 
         width_row = QtWidgets.QHBoxLayout()
         width_row.setSpacing(4)
@@ -438,6 +450,8 @@ class BulkEditSection(QtWidgets.QWidget):
         self.btn_scale_width.setVisible(adapter.supports_width_edit)
         self.btn_buffer_on.setVisible(adapter.supports_label_buffer)
         self.btn_buffer_off.setVisible(adapter.supports_label_buffer)
+        self.btn_html_on.setVisible(adapter.is_labeling)
+        self.btn_html_off.setVisible(adapter.is_labeling)
         self.label_style_container.setVisible(adapter.is_labeling)
         self.btn_copy_text_style.setEnabled(adapter.is_labeling and sel_count > 0)
         if adapter.is_labeling and is_layer_alive(self._panel._current_layer):
@@ -573,6 +587,16 @@ class BulkEditSection(QtWidgets.QWidget):
             return
         self._panel._run_mutation(
             lambda: adp.bulk_set_label_buffer(lyr, uids, enabled, iface=self._panel._iface)
+        )
+
+    def _apply_label_html(self, enabled: bool) -> None:
+        adp = self._panel._adapter
+        lyr = self._panel._current_layer
+        uids = self._panel._target_uids_or_filtered()
+        if adp is None or not adp.is_labeling or not is_layer_alive(lyr) or not uids:
+            return
+        self._panel._run_mutation(
+            lambda: adp.bulk_set_label_html(lyr, uids, enabled, iface=self._panel._iface)
         )
 
     def _apply_font_family(self) -> None:
