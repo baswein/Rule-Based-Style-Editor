@@ -1,5 +1,5 @@
 [general]
-name=Rule Based Style Editor
+name=Rule-Based Style-o-Rama
 qgisMinimumVersion=3.28
 qgisMaximumVersion=4.99
 supportsQt6=True
@@ -18,6 +18,7 @@ tags=symbology,vector tiles,rule-based,osm,bulk edit,visibility,styling
 experimental=False
 deprecated=False
 changelog=0.1.2
+    - Rename plugin and package to Rule-Based Style-o-Rama (`rule_based_style_o_rama`)
     - Add Rule-Based Vector Labeling (QgsRuleBasedLabeling) support
     - Add bulk label font family, size scaling, Allow HTML formatting toggle, and selective Style Manager (Text Format / Label Settings) or copied rule application with override clearing
     - Fix Qt lifecycle cleanup guards and defer dock loading until visible
@@ -27,4 +28,4 @@ changelog=0.1.2
     0.1.1
     - Update plugin icon
     0.1.0
-    - Initial release of Rule Based Style Editor
+    - Initial release of Rule-Based Style-o-Rama

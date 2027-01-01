@@ -1,4 +1,4 @@
-# Rule Based Style Editor (QGIS Plugin)
+# Rule-Based Style-o-Rama (QGIS Plugin)
 
 A standalone dockable QGIS panel for **bulk visibility management** and **batch rule editing** on:
 - **Vector Tile Symbology** (`QgsVectorTileBasicRenderer`)
@@ -27,13 +27,13 @@ Compatible with both **QGIS 3.28+ (PyQt5)** and **QGIS 4.x (PyQt6)**.
 
 ## Installation
 
-Install `dist/rule_based_style_editor-0.1.2.zip` via **Plugins → Manage and Install Plugins... → Install from ZIP**, or symlink `rule_based_style_editor/` into your QGIS profile's `python/plugins/` directory using:
+Install `dist/rule_based_style_o_rama-0.1.2.zip` via **Plugins → Manage and Install Plugins... → Install from ZIP**, or symlink `rule_based_style_o_rama/` into your QGIS profile's `python/plugins/` directory using:
 
 ```bash
 ./scripts/install_plugin.sh
 ```
 
-Then restart QGIS and enable **Rule Based Style Editor** under **Plugins → Manage and Install Plugins...**.
+Then restart QGIS and enable **Rule-Based Style-o-Rama** under **Plugins → Manage and Install Plugins...**.
 
 ## Development & Testing
 

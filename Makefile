@@ -1,4 +1,4 @@
-PLUGIN_NAME := rule_based_style_editor
+PLUGIN_NAME := rule_based_style_o_rama
 VERSION := $(shell sed -n 's/^version=//p' $(PLUGIN_NAME)/metadata.txt | head -n 1)
 
 QGIS4_PYTHON ?= $(firstword $(wildcard /Applications/QGIS-final-*.app/Contents/MacOS/python /Applications/QGIS.app/Contents/MacOS/python))

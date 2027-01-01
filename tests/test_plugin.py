@@ -1,4 +1,4 @@
-"""Automated PyQGIS & Qt tests for Rule Based Style Editor.
+"""Automated PyQGIS & Qt tests for Rule-Based Style-o-Rama.
 
 Run via Makefile:
     make test       # QGIS 4
@@ -47,15 +47,15 @@ if REPO_ROOT not in sys.path:
 
 from qgis.gui import QgsDockWidget, QgsMapCanvas, QgsMapMouseEvent
 
-import rule_based_style_editor as plugin_pkg
-from rule_based_style_editor.adapters import (
+import rule_based_style_o_rama as plugin_pkg
+from rule_based_style_o_rama.adapters import (
     InspectedFeature,
     RuleBasedVectorAdapter,
     RuleBasedVectorLabelingAdapter,
     VectorTileLabelingAdapter,
     VectorTileSymbologyAdapter,
 )
-from rule_based_style_editor.bulk_dialogs import (
+from rule_based_style_o_rama.bulk_dialogs import (
     ApplyTextStyleDialog,
     BulkRenameDialog,
     FilterReplaceDialog,
@@ -65,10 +65,10 @@ from rule_based_style_editor.bulk_dialogs import (
     SymbolStyleDialog,
     ZoomRangeDialog,
 )
-from rule_based_style_editor.inspect_tool import RuleInspectMapTool
-from rule_based_style_editor.panel import ROLE_IS_GROUP, RuleEditorDockWidget
-from rule_based_style_editor.presets import PresetManager, UndoHistory
-from rule_based_style_editor.qt_compat import (
+from rule_based_style_o_rama.inspect_tool import RuleInspectMapTool
+from rule_based_style_o_rama.panel import ROLE_IS_GROUP, RuleEditorDockWidget
+from rule_based_style_o_rama.presets import PresetManager, UndoHistory
+from rule_based_style_o_rama.qt_compat import (
     CheckState,
     style_label_settings_entity,
     style_text_format_entity,
@@ -968,8 +968,8 @@ class TestDockPanelAndPluginLifecycle(unittest.TestCase):
             QtWidgets.QApplication.processEvents()
 
     def test_nested_selection_regex_guard_and_hsl_snapshot_reset(self):
-        from rule_based_style_editor.adapters import _replace_text
-        from rule_based_style_editor.qt_compat import is_qt_deleted
+        from rule_based_style_o_rama.adapters import _replace_text
+        from rule_based_style_o_rama.qt_compat import is_qt_deleted
 
         # Invalid regex returns original text cleanly
         self.assertEqual(_replace_text("class = 'road'", "[unclosed", "x", True), "class = 'road'")

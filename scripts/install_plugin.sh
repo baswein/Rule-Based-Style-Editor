@@ -2,13 +2,14 @@
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-PLUGIN_SRC="${REPO_DIR}/rule_based_style_editor"
+PLUGIN_SRC="${REPO_DIR}/rule_based_style_o_rama"
 
 install_for_profile() {
   local base_dir="$1"
   local plugins_dir="${base_dir}/profiles/default/python/plugins"
-  local target="${plugins_dir}/rule_based_style_editor"
+  local target="${plugins_dir}/rule_based_style_o_rama"
   mkdir -p "${plugins_dir}"
+  rm -rf "${plugins_dir}/rule_based_style_editor"
   ln -sfn "${PLUGIN_SRC}" "${target}"
   echo "Linked plugin -> ${target}"
 }

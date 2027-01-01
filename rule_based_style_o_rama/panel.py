@@ -77,8 +77,8 @@ class RuleEditorDockWidget(QgsDockWidget):
     """Standalone dockable editor for Vector Tile and Rule-Based Vector rules."""
 
     def __init__(self, iface=None, parent=None) -> None:
-        super().__init__("Rule Based Style Editor", parent)
-        self.setObjectName("RuleBasedStyleEditorDock")
+        super().__init__("Rule-Based Style-o-Rama", parent)
+        self.setObjectName("RuleBasedStyleORamaDock")
         self._iface = iface
         self._history = UndoHistory()
         self._current_layer = None

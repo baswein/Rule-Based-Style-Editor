@@ -10,10 +10,10 @@ from .panel import RuleEditorDockWidget
 from .qt_compat import DockWidgetArea, QAction, is_qt_deleted
 
 
-class RuleBasedStyleEditorPlugin:
-    """QGIS plugin managing the Rule Based Style Editor dock panel."""
+class RuleBasedStyleORamaPlugin:
+    """QGIS plugin managing the Rule-Based Style-o-Rama dock panel."""
 
-    MENU_NAME = "&Rule Based Style Editor"
+    MENU_NAME = "&Rule-Based Style-o-Rama"
 
     def __init__(self, iface) -> None:
         self.iface = iface
@@ -29,9 +29,9 @@ class RuleBasedStyleEditorPlugin:
         self.iface.addDockWidget(DockWidgetArea.RightDockWidgetArea, self.dock_widget)
         self.dock_widget.hide()
 
-        self.action = QAction(icon, "Rule Based Style Editor", self.iface.mainWindow())
+        self.action = QAction(icon, "Rule-Based Style-o-Rama", self.iface.mainWindow())
         self.action.setCheckable(True)
-        self.action.setToolTip("Open Rule Based Style Editor panel")
+        self.action.setToolTip("Open Rule-Based Style-o-Rama panel")
         self.action.toggled.connect(self._toggle_panel)
         self.dock_widget.visibilityChanged.connect(self._sync_action_state)
 
